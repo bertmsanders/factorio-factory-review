@@ -5,7 +5,7 @@ description: Pull, import and review reports of the user's Factorio factories, a
 
 # Factory review
 
-A console command dumps a factory's state to JSON. A script loads it into that map's history, and you turn the numbers into "what limits the factory now, and what to do about it".
+A script reads a factory's state from a copy of its save and loads it into that map's history, and you turn the numbers into "what limits the factory now, and what to do about it".
 
 Run everything from the repository root. The commands here are for Windows. On a Mac or Linux, type `python3` instead of `py`. On Windows avoid plain `python`, which can open the Microsoft Store.
 
@@ -21,13 +21,35 @@ Each map has a folder, `maps/<slug>/`:
 | `factory-history.sqlite` | Every imported report |
 | other `.md` files | Plans, e.g. for a trip to another planet |
 
-With one map tracked, the scripts pick it themselves. With several, add `--map <slug>` to `compare.py` and `show.py`. Both cover Nauvis unless you add `--surface <name>`. If it isn't clear which map the user means, ask.
+With one map tracked, the scripts pick it themselves. With several, add `--map <slug>` to `report.py`, `compare.py` and `show.py`. The last two cover Nauvis unless you add `--surface <name>`. If it isn't clear which map the user means, ask.
 
 `maps/` doesn't exist until the first map is added. If it's missing, start with "Track a new map" below.
 
 Read the map's `factory-notes.md` before giving advice, "Design intent" above all. It records choices that look like mistakes but aren't.
 
-## Pull a report
+## Get a report
+
+Run `py -I scripts/report.py`. It reads the newest save or autosave of the map and imports it, in about 5 seconds. It works on a temporary copy, so it's safe while the user plays and doesn't affect achievements. The user has nothing to do but save first.
+
+It prints which save it read and when that was saved. Tell the user, and if the save is from before the changes they want checked, ask them to save and run it again. If they just loaded or built something big, the 10-minute rates need 10–15 minutes of play to catch up.
+
+| The user wants | Add |
+|---|---|
+| A certain map | `--map <slug>` |
+| A certain save, such as an older one | `--save "<name or path>"`. An older save gets the highest snapshot number, so ask before importing one, or use `--out` |
+| To see which saves there are | `--list` |
+| Regular reports while they play | `--every 60`. It runs until stopped, so have them run it in their own terminal |
+| To look without recording | `--out <file.json>` |
+
+If it fails, it shows the end of Factorio's log. Fix that, or fall back to the command below.
+
+The mod list comes from the game's own mods folder. If a save was played with other mods than the ones enabled now, its report may be missing things.
+
+If it can't find Factorio, ask the user to start the game once, or set `FACTORIO_EXE` to the program. On Mac and Linux the script has only been tested with a stand-in for the game, so say so if it fails there.
+
+### By hand, in the game
+
+Only when the script can't run, or the user asks for "the command".
 
 1. Put the command on the clipboard: `py -I scripts/build.py --copy`
 2. Give the user the steps, with the save names from `map.json`:
@@ -40,7 +62,7 @@ The copy matters: any `/c` command turns off achievements in the save it runs in
 
 ## Import it
 
-`py -I import-report.py`
+`report.py` does this itself. After a report made by hand, run `py -I import-report.py`.
 
 The importer finds the map by the seed in the report. It stops, importing nothing, when it can't be sure:
 
@@ -56,7 +78,7 @@ Then look at the report's own `errors`. A failed section means missing data, not
 
 ## Review it
 
-Run `py -I scripts/compare.py` for what changed and `py -I scripts/show.py` for detail. For anything else, query the database. `references/report-data.md` lists the tables, example queries and the traps in the data; read it before drawing conclusions from a table you haven't used.
+Run `py -I scripts/compare.py <last reviewed> <latest>` for what changed. The last reviewed snapshot is the last one in the notes. Without numbers it compares the last two, which is wrong if hourly reports were recorded in between. Run `py -I scripts/show.py` for detail. For anything else, query the database. `references/report-data.md` lists the tables, example queries and the traps in the data; read it before drawing conclusions from a table you haven't used.
 
 Work through it in this order:
 
@@ -93,14 +115,14 @@ Lead with the one-sentence result. Then: what worked, the new bottleneck with th
 ## Track a new map
 
 1. Create its files: `py -I scripts/new-map.py "<save name>"`, e.g. `"my factory"` for `my factory.zip`. This makes `maps/my-factory/` with `map.json`, `factory-notes.md` and `timeline.md`. If the save has another name, fix `map.json`.
-2. Pull a report from that save's analysis copy, as above.
-3. Import it with `--map <slug>` this first time. That creates the database and ties the map to its seed.
+2. Run `py -I scripts/report.py --map <slug>`. This first report creates the database and ties the map to its seed. Autosaves count for this map only after that, so it reads the named save.
+3. Check the save name and play time it prints are the ones the user meant.
 4. With one snapshot there's nothing to compare, so use `show.py --map <slug>`. Fill in the notes: game version, surfaces, layout from the coordinates, the first bottleneck and a first to-do list.
 5. Ask the user what they're aiming for and what they've set up on purpose (reserves, backups, off switches), and record it under "Design intent". Don't carry over choices from another map.
 
 To add another document to a map, such as a trip plan, put it in the map's folder and link it from its `factory-notes.md`.
 
-Two saves of the same map share a seed. To track both, the importer needs `--map` every time, and it refuses to store one seed twice. Tell the user that, and suggest one history per map.
+Two saves of the same map share a seed. The importer refuses to store one seed twice, so they can't both be tracked. Tell the user that, and suggest one history per map.
 
 ## Change the report
 

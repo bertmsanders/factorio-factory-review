@@ -2,10 +2,7 @@
 
 Find out what is holding your Factorio factory back.
 
-You paste a command into the game. It writes the state of your whole factory to a file: machines and what they're waiting for, production rates, power, ore left, robots, labs, platforms. Scripts load each report into a history, so you can see what changed since the last one. You can read the results yourself, or let [Claude](https://claude.com/claude-code) review them with you.
-
-> [!WARNING]
-> **Only run the command in a copy of your save.** Any `/c` command turns off achievements for good in the save it runs in. The steps below make a copy first. Never save over your real game with it.
+A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates, power, ore left, robots, labs, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let [Claude](https://claude.com/claude-code) review them with you.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Wube Software. Factorio is a trademark of Wube Software.
 
@@ -91,37 +88,55 @@ py -I scripts/new-map.py "my factory"
 
 This makes `maps/my-factory/`, with a page for notes and one for a timeline.
 
-### 2. Copy your save
+### 2. Get a report
+Save your game, then run this. The first time, name the map; that ties it to the map's seed:
+
+```
+py -I scripts/report.py --map my-factory
+py -I scripts/show.py
+```
+
+It takes a few seconds, and the game can stay open. After that it finds the newest save or autosave of the map by itself. Whenever you've changed something, play for 10 to 15 minutes so the rates catch up, save, and compare:
+
+```
+py -I scripts/report.py
+py -I scripts/compare.py
+```
+
+| Option | Does |
+|---|---|
+| `--list` | Lists your saves, newest first |
+| `--map my-factory` | Picks the map, when more than one is tracked |
+| `--save "my factory"` | Reads that save: a name from the saves folder, or a path |
+| `--every 60` | Keeps running, and records a report every 60 minutes if there is a newer save. Ctrl+C stops it |
+| `--out report.json` | Writes the report to a file instead of importing it |
+
+With more than one map, `compare.py` and `show.py` need `--map` too. Both cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
+
+**How it works.** The script copies the save to a temporary folder and opens the copy in a second Factorio. That one has no window, its own settings, and copies of your mods plus a small one that writes the report. Your real save and mods aren't changed, so your achievements aren't affected. Everything temporary is deleted afterwards.
+
+**If it can't find Factorio:** it looks in the log of the last time you played, so start the game once. If that doesn't help, set the environment variable `FACTORIO_EXE` to the program. The script has been used with the Steam version on Windows. On Mac and Linux it has only been tested with a stand-in for the game, so use the command below if it doesn't work there.
+
+### Or run the command in the game
+Use this if the script can't start Factorio.
+
+> [!WARNING]
+> **Only run the command in a copy of your save.** Any `/c` command turns off achievements for good in the save it runs in. The steps below make a copy first. Never save over your real game with it.
+
 1. Save your game and go back to the main menu.
 2. In the `saves` folder inside Factorio's folder, copy `my factory.zip` to `my factory - analysis.zip`.
 3. Load the copy in the game. Let it run for a minute or two, or 10 to 15 minutes if you just changed a lot, so the rates catch up.
-
-### 3. Run the command
-1. Build the command and copy it to the clipboard:
+4. Build the command and copy it to the clipboard:
    ```
    py -I scripts/build.py --copy
    ```
    On Linux this needs `wl-copy` or `xclip`. You can also copy the whole text of [factory-report-command.txt](factory-report-command.txt) by hand.
-2. In the game, open the console, paste, and press Enter. The console key is the one left of `1`; you can change it under Settings > Controls > Toggle chat (and Lua console). The first time, the game may only show a warning about achievements. If so, paste and press Enter again.
-3. Wait for "Factory report written". The game may freeze for a moment in a big factory.
-4. Load your real save again before you keep playing.
-
-### 4. Import it and look
-The first time, name the map. That ties it to the map's seed:
-
-```
-py -I import-report.py --map my-factory
-py -I scripts/show.py
-```
-
-After that the importer recognises the map by itself. Repeat steps 2 to 4 whenever you've changed something, and compare:
-
-```
-py -I import-report.py
-py -I scripts/compare.py
-```
-
-With more than one map, add `--map <folder name>` to `compare.py` and `show.py`. Both cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
+5. In the game, open the console, paste, and press Enter. The console key is the one left of `1`; you can change it under Settings > Controls > Toggle chat (and Lua console). The first time, the game may only show a warning about achievements. If so, paste and press Enter again.
+6. Wait for "Factory report written". The game may freeze for a moment in a big factory. Load your real save again before you keep playing.
+7. Import it. Add `--map my-factory` if it's the map's first report:
+   ```
+   py -I import-report.py
+   ```
 
 ### How to read it
 Start at the labs. Which pack is missing? Which machines make it, and what are they short of? Follow that back until you reach machines that are all working with none waiting. They are at their maximum, so they are the limit.
@@ -140,11 +155,10 @@ Everything is in `maps/<map>/factory-history.sqlite`, which any SQLite tool can 
 Open this folder in Claude Code. It comes with a [skill](.claude/skills/factory-review/SKILL.md) that covers all of the above, so you can just say:
 
 - "Track a new map"
-- "Give me the report command"
-- "Report written, review it"
+- "Check the factory"
 - "What should I build next?"
 
-Claude imports the report, works out what limits the factory, and keeps the map's notes, to-do list and timeline up to date. Tell it what you've built on purpose, such as backup power or reserve chests, and it records that so later reviews respect it.
+Claude makes the report, works out what limits the factory, and keeps the map's notes, to-do list and timeline up to date. Tell it what you've built on purpose, such as backup power or reserve chests, and it records that so later reviews respect it.
 
 Claude reads your reports and notes to do this, so their contents go to Anthropic. The scripts themselves send nothing anywhere.
 

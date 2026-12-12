@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build
+import report
 
 OUT = build.ROOT / "test" / "out"
 REPORT = OUT / "out-factory-report.json"
@@ -70,4 +71,14 @@ lua = find_lua()
 build.build()
 if run(lua, build.SOURCE) != run(lua, build.COMMAND):
     sys.exit("FAILED: the script and the one-liner give different reports")
-print("PASS: the script and the one-liner give the same report")
+
+# The mod that scripts/report.py makes: check that it's valid Lua and reports exactly once.
+mod = OUT / "control.lua"
+mod.write_text("script = {on_nth_tick = function(_, f) f() f() end}\nlocal runs = 0\n"
+               + report.CONTROL.replace("{script}", "runs = runs + 1") + "\nassert(runs == 1, 'ran ' .. runs .. ' times')\n"
+               + "assert(loadfile('real-control.lua'))\n", encoding="utf-8")
+(OUT / "real-control.lua").write_text(report.control_lua(), encoding="utf-8")
+done = subprocess.run([lua, mod.name], cwd=OUT, capture_output=True, text=True)
+if done.returncode:
+    sys.exit(f"FAILED: the mod\n{done.stderr}")
+print("PASS: the script, the one-liner and the mod")

@@ -33,4 +33,4 @@ print(f"created maps/{slug}: " + ", ".join(sorted(p.name for p in folder.iterdir
 saves = maps.factorio_folder() / "saves"
 if not (saves / settings["save"]).exists():
     print(f"note: there is no {settings['save']} in {saves}. If the save has another name, fix it in maps/{slug}/map.json")
-print(f"first import: import-report.py --map {slug}")
+print(f"first report: scripts/report.py --map {slug}")

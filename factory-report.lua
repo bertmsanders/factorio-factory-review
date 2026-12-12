@@ -5,12 +5,13 @@
 -- factory-report-command.txt:
 --   scripts/build.py --copy    build and copy it, ready to paste
 --   scripts/test.py            build and test it against a mock of the game
+-- scripts/report.py runs this file as it is, in a temporary mod on a copy of a save.
 -- Comments must start with two dashes; [[ ]] strings and comments aren't supported.
 --
 -- WHAT IT DOES
 --   Reads the state of the factory and writes it to
 --   script-output/factory-report.json. It only reads: it never builds, removes or
---   changes anything in the game. Running any /c command does turn off
+--   changes anything in the game. Running it as a /c command does turn off
 --   achievements in that save, so only run it in a copy of the save.
 --
 -- HOW IT IS ORGANISED

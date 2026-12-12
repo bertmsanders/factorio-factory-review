@@ -1,13 +1,13 @@
 # Factorio factory review
 
-Reviews Factorio 2.1 factories from reports that a console command writes. [README.md](README.md) explains the project to people; this file is for Claude.
+Reviews Factorio 2.1 factories from reports that a script makes from their saves. [README.md](README.md) explains the project to people; this file is for Claude.
 
 Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline and report history. Git ignores `maps/`, because it holds the user's own data.
 
 **Use the `factory-review` skill** to pull, import or review a report, or to track a new map.
 
 ## Rules
-- `/c` commands run only in a map's analysis save (named in its `map.json`), a copy made for this. They turn off achievements in the save they run in, for good.
+- `/c` commands run only in a map's analysis save (named in its `map.json`), a copy made for this. They turn off achievements in the save they run in, for good. `scripts/report.py` avoids this by working on a temporary copy, so prefer it.
 - Respect "Design intent" in the map's `factory-notes.md`. Something that looks like a mistake may be deliberate, so ask before calling it one.
 - Check game facts you aren't sure of against wiki.factorio.com, and say when something is from memory.
 - Keep the user's map data (notes, seeds, coordinates, reports) out of commits, issues and pull requests unless they ask for it to be there.
@@ -16,10 +16,11 @@ Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline 
 - Edit `factory-report.lua`, the commented master, and keep its comments up to date. `scripts/build.py` strips the comments and joins it into `factory-report-command.txt`; never edit that file, but do commit it.
 - `prop` and `call` hide fields that don't exist. Check new ones against the installed API docs (`doc-html/runtime-api.json` in the folder the game is installed in) or lua-api.factorio.com, and recheck them all after a game update.
 - Use `--` comments and normal strings. The build refuses `[[ ]]`.
-- Run `scripts/test.py` after every change. The mock error "platform-1/items: no stats for platform in mock" is expected.
+- `scripts/report.py` runs the whole script as one function inside a temporary mod. Keep it working there too: no `game.player` without a fallback.
+- Run `scripts/test.py` after every change, and if Factorio is installed, `scripts/report.py --out test/out/real.json` to try it in the real game. The mock error "platform-1/items: no stats for platform in mock" is expected.
 - `test/mock-harness.lua` and `example/` hold invented data only. Never copy numbers or coordinates from a real map into them.
 
 ## Scripts
-- Keep every script in Python 3.9 or later, standard library only, and working on Windows, Mac and Linux. Anything that differs by system (Factorio's folder, the clipboard) goes through `scripts/maps.py` or `scripts/build.py`.
+- Keep every script in Python 3.9 or later, standard library only, and working on Windows, Mac and Linux. Anything that differs by system (Factorio's folder, the clipboard) goes through `scripts/maps.py`, `scripts/build.py` or `scripts/report.py`.
 - On Windows run them with `py -I`: `python` can open the Microsoft Store instead. On a Mac or Linux use `python3 -I`.
 - Run `scripts/test-example.py` after changing one. If you change `example/make-example.py`, run it and commit the new reports too.
