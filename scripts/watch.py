@@ -3,7 +3,9 @@
 Usage:
     scripts/watch.py                 import what's there, then wait for more. Ctrl+C stops it
     scripts/watch.py --once          import what's there and stop
-    scripts/watch.py --map slug      needed once, for a map's first report
+    scripts/watch.py --map slug --seed 123456789
+                                     needed once, for a map's first report. Run it with only --map
+                                     to see the seeds there are
 
 The mod writes script-output/factory-report/<map seed>/<tick>.json in Factorio's folder.
 Reports from before a map's last one are left alone: they come from going back to an
@@ -42,19 +44,31 @@ def finished(file):
         return False
 
 
-def look(wanted, told):
+def describe(folder):
+    """One line about a map's reports, so the user can recognise it."""
+    reports = [p for p in folder.glob("*.json") if p.stem.isdigit()]
+    if not reports:
+        return f"  seed {folder.name}: no reports"
+    newest = max(reports, key=lambda p: p.stat().st_mtime)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(newest.stat().st_mtime))
+    return f"  seed {folder.name}: {len(reports)} report(s), the newest written {when} at {int(newest.stem) / 216000:.1f} h of game time"
+
+
+def look(wanted, seed_given, told):
     """Import everything new, oldest first. told holds what has already been mentioned."""
     by_seed = {m["seed"]: slug for slug, m in maps.all_maps().items() if m.get("seed")}
     folders = {p.name: p for p in FOLDER.glob("*") if p.is_dir()}
     unknown = sorted(set(folders) - set(by_seed))
 
-    # A new map's first report: --map says which one it is, if there's only one it can be.
+    # A new map's first report: the user has to say which seed it is. Even if there is only one it
+    # could be, it may be from another game, and the map would then be tied to that for good.
     if wanted and not maps.all_maps()[wanted].get("seed"):
-        if len(unknown) == 1:
-            by_seed[unknown[0]] = wanted
+        if seed_given in unknown:
+            by_seed[seed_given] = wanted
         elif unknown:
-            sys.exit(f"reports from several new maps: {', '.join(unknown)}. Import one from {wanted} by hand first:\n"
-                     f"  import-report.py <file in {FOLDER}> --map {wanted}")
+            sys.exit((f"no reports from a new map with seed {seed_given}. " if seed_given else "")
+                     + f"{wanted} has no reports yet, so say which of these it is:\n" + "\n".join(describe(folders[s]) for s in unknown)
+                     + f"\nThen run: scripts/watch.py --map {wanted} --seed <seed>")
 
     count = 0
     for seed, folder in sorted(folders.items()):
@@ -62,7 +76,7 @@ def look(wanted, told):
         if not slug:
             if seed not in told:
                 told.add(seed)
-                print(f"left alone: reports from a map that isn't tracked (seed {seed}). Add it with scripts/new-map.py, then use --map", flush=True)
+                print(f"left alone: reports from a map that isn't tracked (seed {seed}). Add it with scripts/new-map.py, then use --map and --seed", flush=True)
             continue
         if wanted and slug != wanted:
             continue
@@ -81,24 +95,26 @@ def look(wanted, told):
 
 def main():
     args = sys.argv[1:]
-    wanted = maps.take_option(args, "--map")
+    wanted, seed = maps.take_option(args, "--map"), maps.take_option(args, "--seed")
     once = args == ["--once"]
-    if args and not once:
+    if (args and not once) or (seed and not wanted):
         sys.exit(__doc__)
     known = maps.all_maps()
     if not known:
         sys.exit("no map is tracked yet. Add one with scripts/new-map.py")
     if wanted and wanted not in known:
         sys.exit(f"no map called {wanted!r}. Tracked maps: {', '.join(known)}")
+    if seed and known[wanted].get("seed") not in (None, seed):
+        sys.exit(f"{wanted} already has seed {known[wanted]['seed']}, not {seed}")
     told = set()
-    count = look(wanted, told)
+    count = look(wanted, seed, told)
     if once:
         print(f"{count} new report(s)")
         return
     print(f"waiting for reports in {FOLDER}. Ctrl+C stops it.", flush=True)
     while True:
         time.sleep(EVERY)
-        look(wanted, told)
+        look(wanted, seed, told)
 
 
 if __name__ == "__main__":

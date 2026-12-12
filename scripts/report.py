@@ -175,7 +175,10 @@ def make_report(save):
 
 
 def report_for(slug, save, skip=()):
-    """(save used, report, when saved). Without a save, tries the map's own, newest first. Skips any already done."""
+    """(save used, report, when saved, whether a newer save failed), or None if the newest usable save is in skip.
+
+    Without a save, tries the map's own, newest first.
+    """
     if save:
         options = [save]
         seed = None  # the importer checks it
@@ -186,15 +189,24 @@ def report_for(slug, save, skip=()):
         options = [p for p in saves() if p.name.lower() == settings["save"].lower() or (seed and is_autosave(p))]
         if not options:
             raise Failed(f"no {settings['save']} in {maps.factorio_folder() / 'saves'}. Fix its name in maps/{slug}/map.json, or use --save")
+    failed = False
     for path in options:
         if (path, path.stat().st_mtime_ns) in skip:
             return None
         print(f"reading {path.name}, saved {when(path)}...", flush=True)
-        text, saved = make_report(path)
+        try:
+            text, saved = make_report(path)
+        except Failed as e:
+            if len(options) == 1:
+                raise
+            # It may be damaged, or an autosave from another map that needs other mods.
+            print(f"  {e}\n  Trying the next save.", flush=True)
+            failed = True
+            continue
         if seed is None or json.loads(text)["game"].get("seed") == seed:
-            return path, text, saved
+            return path, text, saved, failed
         print("  that one is from another map, so it was skipped", flush=True)
-    raise Failed(f"none of the saves are from {slug}")
+    raise Failed("none of the saves could be used" if failed else f"none of the saves are from {slug}")
 
 
 def deliver(text, saved, slug, out):
@@ -214,7 +226,7 @@ def deliver(text, saved, slug, out):
 
 
 def is_old(text):
-    """Is this report from before the last one in its map's history? --every skips those, since nobody is there to ask."""
+    """Is this report no newer than the last one in its map's history? Those are skipped when nobody chose the save."""
     game = json.loads(text)["game"]
     for slug, settings in maps.all_maps().items():
         if settings.get("seed") == game.get("seed") and maps.database(slug).exists():
@@ -255,7 +267,9 @@ def main():
 
     if not minutes:
         try:
-            _, text, saved = report_for(slug, save)
+            _, text, saved, failed = report_for(slug, save)
+            if failed and not out and is_old(text):
+                raise Failed("the newest save can't be read, and the next one isn't newer than the last report. Nothing imported")
             deliver(text, saved, slug, out)
         except Failed as e:
             sys.exit(f"FAILED: {e}")
@@ -267,7 +281,7 @@ def main():
         try:
             result = report_for(slug, save, seen)
             if result:
-                path, text, saved = result
+                path, text, saved, _ = result
                 if is_old(text):
                     print("  not newer than the last report, so it was skipped", flush=True)
                 else:

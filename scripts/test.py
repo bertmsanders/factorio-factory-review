@@ -63,6 +63,10 @@ def run(lua, script, *extra):
         "plastic plants' missing ingredients": (plastic, {"petroleum-gas": 1, "coal": 1}),
         "steam tanks": (nauvis["nuclear"]["steam_tanks"], {"count": 1, "steam": 20000, "capacity": 25000}),
         "thruster fuel": (surfaces["platform-1"]["ship"]["thrusters"]["fluids"]["thruster-fuel"], 1700),
+        # 5 crafts a minute, doubled by productivity: 1 x 25%, and 2 x 75% of which half isn't doubled.
+        "output with chances": (next(c["out_per_min_max"] for c in nauvis["crafting"] if c["recipe"] == "uranium-processing"),
+                                {"uranium-235": 2.5, "uranium-238": 11.25}),
+        "unautomated recipes": (sorted((u["recipe"], u["category"]) for u in report["unautomated"]), [("crusher", "crafting"), ("thruster", "crafting")]),
         "map seed": (report["game"]["seed"], "4294967295"),
     }
     for name, (got, expected) in checks.items():

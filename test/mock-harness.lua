@@ -20,9 +20,11 @@ end
 local recipes = {
   ["iron-gear-wheel"] = recipe_proto("iron-gear-wheel", 0.5, {{type = "item", name = "iron-gear-wheel", amount = 1}}, {{type = "item", name = "iron-plate", amount = 2}}),
   ["iron-plate"] = recipe_proto("iron-plate", 3.2, {{type = "item", name = "iron-plate", amount = 1}}, {{type = "item", name = "iron-ore", amount = 1}}),
-  ["scrap-recycling"] = recipe_proto("scrap-recycling", 0.2, {{type = "item", name = "iron-gear-wheel", amount = 1, probability = 0.2}, {type = "item", name = "solid-fuel", amount_min = 0, amount_max = 2, probability = 0.07}}, {{type = "item", name = "scrap", amount = 1}}),
+  ["scrap-recycling"] = recipe_proto("scrap-recycling", 0.2, {{type = "item", name = "iron-gear-wheel", amount = 1, independent_probability = 0.2, shared_probability = {min = 0, max = 1}}, {type = "item", name = "solid-fuel", amount_min = 0, amount_max = 2, independent_probability = 0.07, shared_probability = {min = 0, max = 1}}}, {{type = "item", name = "scrap", amount = 1}}),
   ["rocket-part"] = recipe_proto("rocket-part", 3, {{type = "item", name = "rocket-part", amount = 1, ignored_by_productivity = 0, extra_count_fraction = 0}}, {{type = "item", name = "processing-unit", amount = 1}}),
   ["kovarex-enrichment-process"] = recipe_proto("kovarex-enrichment-process", 60, {{type = "item", name = "uranium-235", amount = 41}, {type = "item", name = "uranium-238", amount = 2}}, {{type = "item", name = "uranium-235", amount = 40}, {type = "item", name = "uranium-238", amount = 5}}),
+  -- one roll decides between two products, and the rare one keeps some from productivity
+  ["uranium-processing"] = recipe_proto("uranium-processing", 12, {{type = "item", name = "uranium-235", amount = 1, independent_probability = 1, shared_probability = {min = 0, max = 0.25}}, {type = "item", name = "uranium-238", amount = 2, independent_probability = 1, shared_probability = {min = 0.25, max = 1}, ignored_by_productivity = 1}}, {{type = "item", name = "uranium-ore", amount = 10}}),
   ["plastic-bar"] = recipe_proto("plastic-bar", 1, {{type = "item", name = "plastic-bar", amount = 2}}, {{type = "fluid", name = "petroleum-gas", amount = 20}, {type = "item", name = "coal", amount = 1}}),
   ["utility-science-pack"] = recipe_proto("utility-science-pack", 21, {{type = "item", name = "utility-science-pack", amount = 5}}, {{type = "item", name = "low-density-structure", amount = 3}, {type = "item", name = "processing-unit", amount = 2}, {type = "item", name = "flying-robot-frame", amount = 1}}),
 }
@@ -128,6 +130,10 @@ local nauvis_entities = {
     get_module_inventory = function() return module_inv({}) end}),
   entity({name = "centrifuge", type = "assembling-machine", status = 1, crafting_speed = 1, productivity_bonus = 0,
     get_recipe = function() return strict("LuaRecipe", {name = "kovarex-enrichment-process"}), Q.normal end,
+    get_beacons = function() return {} end,
+    get_module_inventory = function() return module_inv({}) end}),
+  entity({name = "centrifuge", type = "assembling-machine", status = 1, crafting_speed = 1, productivity_bonus = 1,
+    get_recipe = function() return strict("LuaRecipe", {name = "uranium-processing"}), Q.normal end,
     get_beacons = function() return {} end,
     get_module_inventory = function() return module_inv({}) end}),
   entity({name = "cargo-landing-pad", type = "cargo-landing-pad", status = 12,
@@ -308,15 +314,16 @@ local empty = make_surface("empty", {}, {planet = nil, platform = nil})
 -- surfaces with no stats raise, to exercise the try() error path
 local force = strict("LuaForce", {
   name = "player",
-  -- gear/plate are in use; thruster + crusher are unlocked but unautomated; recycling, hidden and locked recipes must be skipped
+  -- gear/plate are in use; thruster + crusher are unlocked but unautomated; recycling, blueprint parameter, hidden and locked recipes must be skipped
   recipes = {
-    ["iron-gear-wheel"] = strict("LuaRecipe", {productivity_bonus = 0.2, enabled = true, category = "crafting", prototype = recipes["iron-gear-wheel"]}),
-    ["iron-plate"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, category = "smelting", prototype = recipes["iron-plate"]}),
-    ["thruster"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, category = "crafting", prototype = strict("LuaRecipePrototype", {hidden = false, main_product = {type = "item", name = "thruster", amount = 1}})}),
-    ["crusher"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, category = "crafting", prototype = strict("LuaRecipePrototype", {hidden = false, main_product = nil, products = {{type = "item", name = "crusher", amount = 1}}})}),
-    ["iron-plate-recycling"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, category = "recycling", prototype = strict("LuaRecipePrototype", {hidden = false})}),
-    ["secret-thing"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, category = "crafting", prototype = strict("LuaRecipePrototype", {hidden = true})}),
-    ["pistol"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = false, category = "crafting"}),
+    ["iron-gear-wheel"] = strict("LuaRecipe", {productivity_bonus = 0.2, enabled = true, categories = {"crafting"}, prototype = recipes["iron-gear-wheel"]}),
+    ["iron-plate"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"smelting"}, prototype = recipes["iron-plate"]}),
+    ["thruster"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"crafting"}, prototype = strict("LuaRecipePrototype", {hidden = false, main_product = {type = "item", name = "thruster", amount = 1}})}),
+    ["crusher"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"crafting"}, prototype = strict("LuaRecipePrototype", {hidden = false, main_product = nil, products = {{type = "item", name = "crusher", amount = 1}}})}),
+    ["iron-plate-recycling"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"recycling"}, prototype = strict("LuaRecipePrototype", {hidden = false})}),
+    ["parameter-0"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"parameters"}, prototype = strict("LuaRecipePrototype", {hidden = false})}),
+    ["secret-thing"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = true, categories = {"crafting"}, prototype = strict("LuaRecipePrototype", {hidden = true})}),
+    ["pistol"] = strict("LuaRecipe", {productivity_bonus = 0, enabled = false, categories = {"crafting"}}),
   },
   technologies = {
     ["space-platform-thruster"] = strict("LuaTechnology", {researched = true, level = 1}),

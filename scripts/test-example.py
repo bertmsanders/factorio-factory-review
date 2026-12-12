@@ -65,7 +65,7 @@ def main():
         (game / "saves").mkdir()
 
         def run(script, *args, expect, fails=False):
-            done = subprocess.run([sys.executable, "-I", str(copy / script), *args], cwd=copy, capture_output=True, text=True,
+            done = subprocess.run([sys.executable, "-I", str(copy / script), *args], cwd=copy, capture_output=True, encoding="utf-8",
                                   env={**os.environ, "FACTORIO_FOLDER": str(game)})
             text = done.stdout + done.stderr
             wanted = [expect] if isinstance(expect, str) else expect
@@ -100,6 +100,8 @@ def main():
         run("scripts/show.py", expect=["example snapshot 2", '"chemical-science-pack": 15.0'])
         run("scripts/show.py", "1", "--map", "example", expect="example snapshot 1")
 
+        run("scripts/compare.py", "1", expect="Usage:", fails=True)
+
         # A report from another map must not get into this one.
         other = copy / "example" / "other.json"
         other.write_text(before["report-1.json"].replace("1234567890", "42"), encoding="utf-8")
@@ -126,6 +128,15 @@ def main():
         run(report, "--save", "crash", expect="this save crashed the game", fails=True)
         run(report, "--save", "broken", expect="couldn't copy broken.zip", fails=True)
         run(report, "--save", "nothing", expect="no save called", fails=True)
+
+        # A save that can't be read doesn't stop it from using the next one, unless that has nothing new.
+        for i in (1, 2):
+            (saves / f"_autosave{i}.zip").unlink()
+        make_save(saves / "_autosave3.zip", "", day + 300)
+        run(report, expect=["this save crashed the game", "Trying the next save", "isn't newer than the last report"], fails=True)
+        later["game"]["tick"] += 600
+        make_save(saves / "_autosave1.zip", json.dumps(later), day + 250)
+        run(report, expect=["Trying the next save", "_autosave1.zip", "imported snapshot 4"])
         run(report, "--every", "0", expect="--every needs a number", fails=True)
 
         # Reports from the installable mod.
@@ -143,12 +154,47 @@ def main():
             from_mod("1234567890", ticks)
         (written / "1234567890" / f"{now + 20000}.json").write_text('{"game": {"ti', encoding="utf-8")
         from_mod("77", 1000)
-        run(watch, "--once", expect=[f"imported snapshot 4 (tick {now + 2000},", f"imported snapshot 5 (tick {now + 10000},",
+        run(watch, "--once", expect=[f"imported snapshot 5 (tick {now + 2000},", f"imported snapshot 6 (tick {now + 10000},",
                                      "isn't tracked (seed 77)", "2 new report(s)"])
         run(watch, "--once", expect="0 new report(s)")
         run("scripts/new-map.py", "second", expect="created maps/second")
-        run(watch, "--once", "--map", "second", expect=["second: stored map seed 77", "imported snapshot 1", "1 new report(s)"])
+        # The only untracked reports may still be from another game, so it doesn't guess.
+        run(watch, "--once", "--map", "second", expect=["say which of these it is", "seed 77: 1 report(s)"], fails=True)
+        run(watch, "--once", "--map", "second", "--seed", "78", expect="no reports from a new map with seed 78", fails=True)
+        run(watch, "--once", "--map", "second", "--seed", "77", expect=["second: stored map seed 77", "imported snapshot 1", "1 new report(s)"])
+        run(watch, "--once", "--map", "second", "--seed", "78", expect="second already has seed 77", fails=True)
+        run(watch, "--once", "--seed", "77", expect="Usage:", fails=True)
         run(watch, "--map", "nothing", expect="no map called", fails=True)
+
+        # A failed import doesn't tie a map to that report's seed. Save names can be in any script.
+        run("scripts/new-map.py", "Фабрика 1", expect="created maps/фабрика-1")
+        make_save(saves / "Фабрика 1.zip", before["report-1.json"], day)
+        run(report, "--list", expect="Фабрика 1 фабрика-1")
+        two = json.loads(before["report-1.json"])
+        two["game"]["seed"] = "99"
+        nauvis = two["surfaces"][0]
+        (copy / "bad.json").write_text(json.dumps({**two, "surfaces": [nauvis, nauvis]}), encoding="utf-8")
+        run("import-report.py", "bad.json", "--map", "фабрика-1", expect="UNIQUE constraint failed", fails=True)
+        if json.loads((copy / "maps" / "фабрика-1" / "map.json").read_text(encoding="utf-8"))["seed"]:
+            sys.exit("FAILED: a failed import stored the map's seed")
+
+        # Two planets with the same network number, and one machine in two qualities.
+        vulcanus, rare = json.loads(json.dumps(nauvis)), json.loads(json.dumps(nauvis["crafting"][0]))
+        vulcanus.update(name="vulcanus", planet="vulcanus", mining=[])
+        vulcanus["labs"]["count"] = 3
+        vulcanus["logistics"][0].update(roboports=1, contents={"iron-plate": 7})
+        rare.update(machine_quality="rare", count=1, status={"working": 1})
+        nauvis["crafting"].append(rare)
+        two["surfaces"].append(vulcanus)
+        for file in ("two-1.json", "two-2.json"):
+            (copy / file).write_text(json.dumps(two), encoding="utf-8")
+            run("import-report.py", file, "--map", "фабрика-1", expect="imported snapshot")
+            two["game"]["tick"] += 600
+            rare.update(count=2, status={"working": 2})
+        run("scripts/compare.py", "--map", "фабрика-1", expect=[
+            "iron-plate electric-furnace (rare) | n=1 working=1 -> n=2 working=2", "1 (10, ", "iron-plate 1200 -> 1200"])
+        run("scripts/compare.py", "--map", "фабрика-1", "--surface", "vulcanus", expect=[
+            "1 (3, ", "=== mining after === entities changed", "1 [(1, 1, 40,", "iron-plate 7 -> 7"])
 
         run("scripts/build-mod.py", "--install", expect=["built dist/factory-report_", "installed in"])
         if not list((game / "mods").glob("factory-report_*.zip")):

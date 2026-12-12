@@ -49,7 +49,7 @@ If it can't find Factorio, ask the user to start the game once, or set `FACTORIO
 
 ### From the mod
 
-Some users play with the project's mod, which writes reports on a timer. Run `py -I scripts/watch.py --once` to import what it has written, with `--map <slug>` for a map's first report. To follow along, they can leave `scripts/watch.py` running in their own terminal. Don't install the mod for someone who doesn't use mods: it moves them to a separate set of achievements that Steam doesn't count. README has its settings.
+Some users play with the project's mod, which writes reports on a timer. Run `py -I scripts/watch.py --once` to import what it has written. For a map's first report, run it with `--map <slug>`: it lists the seeds it found, with when each was last played. Check with the user which one is this map, then add `--seed <seed>`. To follow along, they can leave `scripts/watch.py` running in their own terminal. Don't install the mod for someone who doesn't use mods: it moves them to a separate set of achievements that Steam doesn't count. README has its settings.
 
 ### By hand, in the game
 

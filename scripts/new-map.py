@@ -15,7 +15,7 @@ import maps
 if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
     sys.exit(__doc__)
 name = re.sub(r"\.zip$", "", sys.argv[1].strip(), flags=re.I)
-slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+slug = re.sub(r"[\W_]+", "-", name.lower()).strip("-")  # keeps letters and digits of any script
 if not slug:
     sys.exit("the name needs at least one letter or digit")
 folder = maps.MAPS / slug

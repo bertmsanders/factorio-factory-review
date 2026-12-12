@@ -149,18 +149,21 @@ def js(x):
 
 
 def find_map(seed, wanted):
-    """Which map a report belongs to. Stops rather than guess, because mixed histories are hard to untangle."""
+    """Which map a report belongs to. Stops rather than guess, because mixed histories are hard to untangle.
+
+    Returns the map, and its settings if its seed still has to be stored.
+    """
     known = maps.all_maps()
     if wanted is not None and wanted not in known:
         sys.exit(f"no map called {wanted!r}. Tracked maps: {', '.join(known) or 'none'}. Add one with scripts/new-map.py")
     if not seed:
         if wanted is None:
             sys.exit("this report has no map seed, so say which map it is with --map")
-        return wanted
+        return wanted, None
     same = [slug for slug, m in known.items() if m.get("seed") == seed]
     if wanted is None:
         if len(same) == 1:
-            return same[0]
+            return same[0], None
         if same:
             sys.exit(f"several maps have seed {seed}. Say which one with --map: {', '.join(same)}")
         unseen = [slug for slug, m in known.items() if not m.get("seed")]
@@ -170,11 +173,10 @@ def find_map(seed, wanted):
     if not known[wanted].get("seed"):
         if same:
             sys.exit(f"seed {seed} already belongs to {', '.join(same)}, not {wanted}. Nothing imported.")
-        maps.save(wanted, {**known[wanted], "seed": seed})
-        print(f"{wanted}: stored map seed {seed}")
-    elif known[wanted]["seed"] != seed:
+        return wanted, {**known[wanted], "seed": seed}
+    if known[wanted]["seed"] != seed:
         sys.exit(f"this report is from another map: its seed is {seed}, but {wanted} has {known[wanted]['seed']}. Nothing imported.")
-    return wanted
+    return wanted, None
 
 
 def main():
@@ -191,7 +193,7 @@ def main():
     g = d(R.get("game"))
     tick = int(g.get("tick", 0))
 
-    slug = find_map(g.get("seed"), wanted)
+    slug, new_settings = find_map(g.get("seed"), wanted)
     dbpath = maps.database(slug)
     db = sqlite3.connect(dbpath)
     db.executescript(SCHEMA)
@@ -312,6 +314,10 @@ def main():
                         d(N.get("heat_exchangers")).get("max_mw"), N.get("turbine_max_mw"), N.get("limit_mw"), json.dumps(N, sort_keys=True)))
 
     db.commit()
+    if new_settings:
+        # Only now, so that a failed import doesn't tie the map to this seed.
+        maps.save(slug, new_settings)
+        print(f"{slug}: stored map seed {new_settings['seed']}")
     n = db.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
     print(f"imported snapshot {sid} (tick {tick}, {round(tick / 216000, 1)} h) into maps/{slug}; {n} snapshot(s) total")
 

@@ -7,6 +7,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAPS = ROOT / "maps"
 
+# Save names can be in any script. On Windows, Python before 3.15 can't print them all to a pipe or file.
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8")
+
 
 def factorio_folder():
     """Where Factorio keeps its saves and script-output. Set FACTORIO_FOLDER if yours is somewhere else."""

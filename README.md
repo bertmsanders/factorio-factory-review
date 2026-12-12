@@ -111,7 +111,7 @@ py -I scripts/compare.py
 | `--every 60` | Keeps running, and records a report every 60 minutes if there is a newer save. Ctrl+C stops it |
 | `--out report.json` | Writes the report to a file instead of importing it |
 
-With more than one map, `compare.py` and `show.py` need `--map` too. Both cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
+With more than one map, `compare.py` and `show.py` need `--map` too. Apart from the lists that name a surface, both cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
 
 **How it works.** The script copies the save to a temporary folder and opens the copy in a second Factorio. That one has no window, its own settings, and copies of your mods plus a small one that writes the report. Your real save and mods aren't changed, so your achievements aren't affected. Everything temporary is deleted afterwards.
 
@@ -127,11 +127,11 @@ If you don't use mods, stay with `report.py`: with any mod installed, achievemen
    py -I scripts/build-mod.py --install
    ```
 2. Play. The first report comes after a minute, then one every 30 minutes.
-3. Import the reports. This keeps running and picks up new ones as they appear; Ctrl+C stops it. The first time, name the map:
+3. Import the reports. This keeps running and picks up new ones as they appear; Ctrl+C stops it:
    ```
-   py -I scripts/watch.py --map my-factory
+   py -I scripts/watch.py
    ```
-   Use `--once` to import what's there and stop.
+   Use `--once` to import what's there and stop. A map with no reports yet needs its seed the first time. Run `py -I scripts/watch.py --map my-factory` to see which seeds there are, then add `--seed` and the right one.
 
 The settings are under Settings > Mod settings > Map, and you can change them while you play:
 

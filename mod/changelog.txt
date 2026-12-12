@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.1
+  Bugfixes:
+    - The most a recipe can make now allows for random products. Uranium processing, recycling and asteroid crushing showed far too much.
+    - Recipes that nothing makes have their category again, and blueprint parameters are left out.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.0
   Features:
     - First version. Makes factory reports on a timer, or with the /factory-report command.

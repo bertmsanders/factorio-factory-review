@@ -693,12 +693,16 @@ for _, s in pairs(game.surfaces) do
           g.out_per_min_max = {}
           g.in_per_min_max = {}
           for _, p in pairs(rp.products) do
-            -- Average amount per craft, allowing for random amounts and chances.
-            local a = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
-            a = a * (p.probability or 1) + (p.extra_count_fraction or 0)
+            -- Average amount per craft, allowing for random amounts and chances. A chance is
+            -- the product's own, or a range of one roll shared with the other products (U-235
+            -- gets 0 to 0.007 of it, U-238 the rest). This was "probability" before 2.1.
+            local each = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
+            local roll = p.shared_probability
+            local chance = (p.independent_probability or 1) * (roll and roll.max - roll.min or 1)
+            local a = each * chance + (p.extra_count_fraction or 0)
 
             -- Some output is not raised by productivity (e.g. what Kovarex puts back in).
-            local ign = math.min(p.ignored_by_productivity or 0, a)
+            local ign = math.min(p.ignored_by_productivity or 0, each) * chance
             inc(g.out_per_min_max, p.name, crafts * ign + crafts_eff * (a - ign))
           end
           for _, p in pairs(rp.ingredients) do
@@ -1588,8 +1592,8 @@ end
 -- ============================================================================
 -- 4. Unautomated recipes and rocket capacities
 -- ============================================================================
--- Unlocked recipes that no machine on any surface is set to. Recycling, barrels and
--- hidden recipes are left out.
+-- Unlocked recipes that no machine on any surface is set to. Recycling, barrels, blueprint
+-- parameters and hidden recipes are left out.
 try("unautomated", function()
   local used = {}
   for _, S in pairs(R.surfaces) do
@@ -1599,11 +1603,15 @@ try("unautomated", function()
   end
   local out = {}
   for n, rc in pairs(force.recipes) do
-    local cat = prop(rc, "category")
+    -- A list since 2.1; it was a single "category" before. "parameters" are the stand-in
+    -- recipes for blueprints.
+    local cats, skip = prop(rc, "categories") or {}, false
+    for _, c in pairs(cats) do
+      skip = skip or c == "recycling" or c == "parameters"
+    end
     if prop(rc, "enabled")
       and not used[n]
-      and cat ~= "recycling"
-      and cat ~= "parameters"
+      and not skip
       and not n:find("recycling")
       and not n:find("barrel")
     then
@@ -1612,7 +1620,7 @@ try("unautomated", function()
         local mp = p and prop(p, "main_product")
         local prods = p and prop(p, "products")
         local pn = (mp and mp.name) or (prods and prods[1] and prods[1].name) or nil
-        table.insert(out, {recipe = n, product = pn, category = cat})
+        table.insert(out, {recipe = n, product = pn, category = table.concat(cats, ", ")})
       end
     end
   end
