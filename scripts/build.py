@@ -51,8 +51,12 @@ def clipboard_tools():
 
 def copy(command):
     put, get, encoding = clipboard_tools()
-    subprocess.run(put, input=command.encode(encoding), check=True)
-    held = subprocess.run(get, capture_output=True, check=True).stdout.decode("utf-8").strip()
+    try:
+        subprocess.run(put, input=command.encode(encoding), check=True)
+        held = subprocess.run(get, capture_output=True, check=True).stdout.decode("utf-8").strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        # For example, Windows blocks the clipboard while the screen is locked.
+        sys.exit(f"FAILED: can't use the clipboard ({error}). Try again, or copy the text of {COMMAND} by hand.")
     if held != command:
         sys.exit(f"FAILED: the clipboard doesn't hold the full command. Copy the text of {COMMAND} by hand.")
     print("Copied to the clipboard. Paste it into the console of the analysis save.")

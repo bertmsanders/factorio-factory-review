@@ -1,6 +1,6 @@
 """Build the one-liner, run it and the script against a mock of the game, and check the results.
 
-Usage: scripts/test.py        needs Lua 5.4
+Usage: scripts/test.py        needs Lua 5.4 or later
 """
 import json
 import os
@@ -19,9 +19,8 @@ REPORT = OUT / "out-factory-report.json"
 def find_lua():
     places = [
         "lua5.4", "lua54",
-        # Where winget and Homebrew put it, which isn't always on the PATH.
+        # Where winget puts it. A window opened before the install doesn't have it on its PATH.
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Lua", "bin", "lua.exe"),
-        "/opt/homebrew/opt/lua@5.4/bin/lua", "/usr/local/opt/lua@5.4/bin/lua",
         "lua",
     ]
     for place in places:

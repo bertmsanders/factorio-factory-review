@@ -170,11 +170,11 @@ Edit [factory-report.lua](factory-report.lua), never `factory-report-command.txt
 py -I scripts/test.py
 ```
 
-That builds the one-line command, runs both versions against a mock of the game, and checks the results. It needs Lua 5.4, which nothing else does:
+That builds the one-line command, runs both versions against a mock of the game, and checks the results. It needs Lua 5.4 or later, which nothing else does:
 
 | Windows | Mac | Debian or Ubuntu |
 |---|---|---|
-| `winget install DEVCOM.Lua` | `brew install lua@5.4` | `sudo apt install lua5.4` |
+| `winget install DEVCOM.Lua` | `brew install lua` | `sudo apt install lua5.4` |
 
 After changing one of the Python scripts, run `py -I scripts/test-example.py`. GitHub runs both tests on Windows, Mac and Linux for every push.
 
