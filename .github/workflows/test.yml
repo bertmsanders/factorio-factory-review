@@ -1,0 +1,52 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.9", "3.x"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run the example
+        run: python -I scripts/test-example.py
+
+      - name: Install Lua (Windows)
+        if: runner.os == 'Windows'
+        run: winget install --id DEVCOM.Lua --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Install Lua (Mac)
+        if: runner.os == 'macOS'
+        run: brew install lua@5.4
+      - name: Install Lua (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 xclip xvfb
+
+      - name: Test the report script
+        run: python -I scripts/test.py
+      - name: Check the built command is up to date
+        run: git diff --exit-code -- factory-report-command.txt
+
+      # Linux runners have no screen, and xclip needs one.
+      - name: Copy the command to the clipboard (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -I scripts/build.py --copy
+      - name: Copy the command to the clipboard (Windows and Mac)
+        if: runner.os != 'Linux'
+        run: python -I scripts/build.py --copy

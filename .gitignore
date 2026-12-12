@@ -1,0 +1,11 @@
+# Your own maps: notes, save names, seeds and report history. Kept out of git so they
+# can't be published by accident. See "Your data stays yours" in README.md.
+/maps/
+/factory-report.json
+
+test/out/
+__pycache__/
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.claude/settings.local.json
