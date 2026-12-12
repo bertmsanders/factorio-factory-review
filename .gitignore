@@ -4,6 +4,7 @@
 /factory-report.json
 
 test/out/
+/dist/
 __pycache__/
 *.sqlite-journal
 *.sqlite-wal

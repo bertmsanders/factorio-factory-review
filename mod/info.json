@@ -1,0 +1,10 @@
+{
+  "name": "factory-report",
+  "version": "0.1.0",
+  "title": "Factory Report",
+  "author": "bertmsanders",
+  "homepage": "https://github.com/bertmsanders/factorio-factory-review",
+  "description": "Writes the state of your factory to a file on a timer: machines and what they are waiting for, production rates, power, ore, robots, labs and platforms. Made for tools that track a factory over time. It only reads the game, and works in small steps so the game doesn't freeze.",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
+}

@@ -47,6 +47,10 @@ The mod list comes from the game's own mods folder. If a save was played with ot
 
 If it can't find Factorio, ask the user to start the game once, or set `FACTORIO_EXE` to the program. On Mac and Linux the script has only been tested with a stand-in for the game, so say so if it fails there.
 
+### From the mod
+
+Some users play with the project's mod, which writes reports on a timer. Run `py -I scripts/watch.py --once` to import what it has written, with `--map <slug>` for a map's first report. To follow along, they can leave `scripts/watch.py` running in their own terminal. Don't install the mod for someone who doesn't use mods: it moves them to a separate set of achievements that Steam doesn't count. README has its settings.
+
 ### By hand, in the game
 
 Only when the script can't run, or the user asks for "the command".

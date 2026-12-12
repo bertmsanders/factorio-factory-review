@@ -67,10 +67,21 @@ end
 
 -- Runs one section of the report. If it fails, the error is noted in R.errors and
 -- the other sections still run.
+--
+-- HOST only exists in the installable mod (mod/control.lua). Its defer() runs the
+-- section in a later tick, in the same order, so the game doesn't freeze. Anything
+-- that needs a section's result must therefore be in a section itself.
 local function try(label, f)
-  local ok, err = pcall(f)
-  if not ok then
-    table.insert(R.errors, label .. ": " .. tostring(err))
+  local function run()
+    local ok, err = pcall(f)
+    if not ok then
+      table.insert(R.errors, label .. ": " .. tostring(err))
+    end
+  end
+  if HOST then
+    HOST.defer(run)
+  else
+    run()
   end
 end
 
@@ -419,6 +430,22 @@ end)
 -- 3. Surfaces
 -- ============================================================================
 -- One entry per planet or platform. Surfaces where the player has nothing are skipped.
+-- Every type of building that owned() is asked for.
+local TYPES = {
+  ["accumulator"] = true, ["agricultural-tower"] = true, ["ammo-turret"] = true,
+  ["artillery-turret"] = true, ["assembling-machine"] = true,
+  ["asteroid-collector"] = true, ["beacon"] = true, ["boiler"] = true,
+  ["burner-generator"] = true, ["cargo-landing-pad"] = true, ["container"] = true,
+  ["electric-pole"] = true, ["electric-turret"] = true, ["entity-ghost"] = true,
+  ["fluid-turret"] = true, ["furnace"] = true, ["fusion-generator"] = true,
+  ["fusion-reactor"] = true, ["generator"] = true, ["heat-pipe"] = true,
+  ["inserter"] = true, ["lab"] = true, ["lightning-attractor"] = true,
+  ["logistic-container"] = true, ["mining-drill"] = true, ["offshore-pump"] = true,
+  ["pump"] = true, ["radar"] = true, ["reactor"] = true, ["roboport"] = true,
+  ["rocket-silo"] = true, ["solar-panel"] = true, ["space-platform-hub"] = true,
+  ["storage-tank"] = true, ["thruster"] = true,
+}
+
 R.surfaces = {}
 for _, s in pairs(game.surfaces) do
   if s.count_entities_filtered{force = force, limit = 1} > 0 then
@@ -426,6 +453,51 @@ for _, s in pairs(game.surfaces) do
     table.insert(R.surfaces, S)
     local pl = prop(s, "planet")
     S.planet = pl and pl.name
+
+    -- Searching a whole surface is slow whatever it looks for, so do it once for all the
+    -- types the sections below need. owned(types) then picks from that, in the same order.
+    local found, kind = {}, {}
+    local function owned(types)
+      local want = {}
+      for _, ty in pairs(type(types) == "table" and types or {types}) do
+        if not TYPES[ty] then
+          error("add " .. ty .. " to TYPES")
+        end
+        want[ty] = true
+      end
+      local out = {}
+      for i, e in ipairs(found) do
+        -- When the mod spreads the report over ticks, a building can be gone by now.
+        if want[kind[i]] and e.valid then
+          table.insert(out, e)
+        end
+      end
+      return out
+    end
+    try(s.name .. "/search", function()
+      local list = {}
+      for ty in pairs(TYPES) do
+        table.insert(list, ty)
+      end
+      local ok, res = call(s, "find_entities_filtered", {force = force, type = list})
+      if not ok then
+        -- One type the game doesn't know fails the whole search, so leave that one out.
+        local known = {}
+        for _, ty in pairs(list) do
+          local okt, err = call(s, "count_entities_filtered", {force = force, type = ty, limit = 1})
+          if okt then
+            table.insert(known, ty)
+          else
+            table.insert(R.errors, s.name .. "/search: " .. tostring(err))
+          end
+        end
+        res = s.find_entities_filtered{force = force, type = known}
+      end
+      found = res
+      for i, e in ipairs(found) do
+        kind[i] = e.type
+      end
+    end)
 
     try(s.name .. "/pollution", function() S.pollution = s.get_total_pollution() end)
     try(s.name .. "/evolution", function() S.evolution = game.forces.enemy.get_evolution_factor(s) end)
@@ -484,7 +556,7 @@ for _, s in pairs(game.surfaces) do
           SH.height = y1 - y0 + 1
         end
       end
-      local okh, th = call(s, "find_entities_filtered", {force = force, type = "thruster"})
+      local okh, th = pcall(owned, "thruster")
       if okh then
         local g = {count = 0, status = {}, fluids = {}}
         for _, e in pairs(th) do
@@ -496,7 +568,7 @@ for _, s in pairs(game.surfaces) do
         end
         SH.thrusters = g
       end
-      local okr, tu = call(s, "find_entities_filtered", {force = force, type = {"ammo-turret", "electric-turret", "fluid-turret"}})
+      local okr, tu = pcall(owned, {"ammo-turret", "electric-turret", "fluid-turret"})
       if okr then
         local g = {count = 0, by_name = {}, status = {}, ammo = {}, low_ammo = 0}
         for _, e in pairs(tu) do
@@ -520,7 +592,7 @@ for _, s in pairs(game.surfaces) do
         end
         SH.turrets = g
       end
-      local okk, tk = call(s, "find_entities_filtered", {force = force, type = "storage-tank"})
+      local okk, tk = pcall(owned, "storage-tank")
       if okk then
         local f = {}
         for _, e in pairs(tk) do
@@ -537,7 +609,7 @@ for _, s in pairs(game.surfaces) do
     -- silos, grouped by recipe, machine and quality. This is the heart of the report.
     try(s.name .. "/crafting", function()
       local C, RP = {}, {}
-      for _, e in pairs(s.find_entities_filtered{force = force, type = {"assembling-machine", "furnace", "rocket-silo"}}) do
+      for _, e in pairs(owned({"assembling-machine", "furnace", "rocket-silo"})) do
         -- An empty furnace has no current recipe, so use its previous one.
         local okr, rec, rq = call(e, "get_recipe")
         local rn = okr and rec and rec.name or nil
@@ -661,7 +733,7 @@ for _, s in pairs(game.surfaces) do
     -- [mining] drills and pumpjacks by type and resource, with their 8 busiest chunks.
     try(s.name .. "/mining", function()
       local M = {}
-      for _, e in pairs(s.find_entities_filtered{force = force, type = "mining-drill"}) do
+      for _, e in pairs(owned("mining-drill")) do
         local t = prop(e, "mining_target")
         local res = t and t.valid and t.name or "(none)"
         local key = e.name .. "|" .. res .. "|" .. qname(e)
@@ -697,7 +769,7 @@ for _, s in pairs(game.surfaces) do
     -- [ore] how much is left under the drills, and which drills run out first.
     try(s.name .. "/ore", function()
       local seen, ORE, perdrill, depleted = {}, {}, {}, {}
-      for _, d in pairs(s.find_entities_filtered{force = force, type = "mining-drill"}) do
+      for _, d in pairs(owned("mining-drill")) do
         local dp = d.prototype
         local r = prop(dp, "mining_drill_radius")
         if not r then
@@ -776,25 +848,14 @@ for _, s in pairs(game.surfaces) do
     -- [defense] damage, unbuilt ghosts, turret problems and nearby biters.
     try(s.name .. "/defense", function()
       local D = {damaged = {}, ghosts = {}, turret_problems = {}, low_ammo_turrets = 0}
-      local HS, GH = {}, {}
-      for _, e in pairs(s.find_entities_filtered{force = force}) do
-        -- Looks at every building the player owns, so this is the slowest step.
-        local ok, hr = call(e, "get_health_ratio")
-        if ok and hr and hr < 1 then
-          inc(D.damaged, e.name)
-          inc(HS, chunkkey(e.position))
-        end
-      end
-      for _, g in pairs(s.find_entities_filtered{force = force, type = "entity-ghost"}) do
+      S.defense = D
+      local GH = {}
+      for _, g in pairs(owned("entity-ghost")) do
         inc(D.ghosts, prop(g, "ghost_name") or "?")
         inc(GH, chunkkey(g.position))
       end
-      D.damaged_hotspots = top(HS, 10)
       D.ghost_hotspots = top(GH, 10)
-      for _, t in pairs(s.find_entities_filtered{
-        force = force,
-        type = {"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"},
-      }) do
+      for _, t in pairs(owned({"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"})) do
         local sn = stat(t)
 
         -- Only ammo and artillery turrets hold ammo.
@@ -829,7 +890,7 @@ for _, s in pairs(game.surfaces) do
       -- within 1,000 tiles.
       if S.planet then
         local cx, cy, nr = 0, 0, 0
-        for _, r in pairs(s.find_entities_filtered{force = force, type = "roboport"}) do
+        for _, r in pairs(owned("roboport")) do
           cx = cx + r.position.x
           cy = cy + r.position.y
           nr = nr + 1
@@ -865,32 +926,47 @@ for _, s in pairs(game.surfaces) do
           end
         end
       end
-      S.defense = D
+    end)
+
+    -- [defense, damage] looks at every building the player owns, belts and pipes too, so
+    -- it works in batches. The mod can then spread them over several ticks.
+    try(s.name .. "/damage", function()
+      local D, HS = S.defense, {}
+      local list = s.find_entities_filtered{force = force}
+      for first = 1, #list, 2000 do
+        try(s.name .. "/damage", function()
+          for i = first, math.min(first + 1999, #list) do
+            local e = list[i]
+            local ok, hr = call(e, "get_health_ratio")
+            if ok and hr and hr < 1 then
+              inc(D.damaged, e.name)
+              inc(HS, chunkkey(e.position))
+            end
+          end
+        end)
+      end
+      try(s.name .. "/damage", function() D.damaged_hotspots = top(HS, 10) end)
     end)
 
     -- [other] count and status of everything else worth watching.
     try(s.name .. "/other", function()
       local O = {}
-      for _, ty in pairs({
+      local list = owned({
         "lab", "boiler", "generator", "reactor", "burner-generator", "fusion-reactor",
         "fusion-generator", "agricultural-tower", "asteroid-collector", "thruster",
         "roboport", "beacon", "offshore-pump", "pump", "ammo-turret", "electric-turret",
         "fluid-turret", "artillery-turret", "lightning-attractor", "inserter",
         "solar-panel", "accumulator", "cargo-landing-pad", "space-platform-hub", "radar",
-      }) do
-        local ok, list = call(s, "find_entities_filtered", {force = force, type = ty})
-        if ok then
-          for _, e in pairs(list) do
-            local key = e.name .. "|" .. qname(e)
-            local g = O[key]
-            if not g then
-              g = {name = e.name, type = ty, quality = qname(e), count = 0, status = {}}
-              O[key] = g
-            end
-            g.count = g.count + 1
-            inc(g.status, stat(e))
-          end
+      })
+      for _, e in pairs(list) do
+        local key = e.name .. "|" .. qname(e)
+        local g = O[key]
+        if not g then
+          g = {name = e.name, type = e.type, quality = qname(e), count = 0, status = {}}
+          O[key] = g
         end
+        g.count = g.count + 1
+        inc(g.status, stat(e))
       end
       S.other = {}
       for _, g in pairs(O) do
@@ -900,7 +976,7 @@ for _, s in pairs(game.surfaces) do
 
     -- [nuclear] reactors, exchangers, heat pipes and turbines, and the weakest link.
     try(s.name .. "/nuclear", function()
-      local okR, rs = call(s, "find_entities_filtered", {force = force, type = "reactor"})
+      local okR, rs = pcall(owned, "reactor")
       if not okR or #rs == 0 then
         return
       end
@@ -969,7 +1045,7 @@ for _, s in pairs(game.surfaces) do
       -- share the "boiler" type with heat exchangers but have no temperature, so
       -- onlyheated leaves them out.
       local function heat(ty, onlyheated, m, p2)
-        local ok, list = call(s, "find_entities_filtered", {force = force, type = ty})
+        local ok, list = pcall(owned, ty)
         if not ok then
           return nil
         end
@@ -1002,7 +1078,7 @@ for _, s in pairs(game.surfaces) do
 
       -- Steam turbines and steam engines, with their maximum output.
       N.generators = {}
-      local okG, gens = call(s, "find_entities_filtered", {force = force, type = "generator"})
+      local okG, gens = pcall(owned, "generator")
       if okG then
         for _, e in pairs(gens) do
           local g = N.generators[e.name]
@@ -1026,7 +1102,7 @@ for _, s in pairs(game.surfaces) do
       N.turbine_max_mw = tmw
 
       -- Steam stored in tanks.
-      local okT, tanks = call(s, "find_entities_filtered", {force = force, type = "storage-tank"})
+      local okT, tanks = pcall(owned, "storage-tank")
       if okT then
         local st = {count = 0, steam = 0, capacity = 0}
         for _, e in pairs(tanks) do
@@ -1059,7 +1135,7 @@ for _, s in pairs(game.surfaces) do
     -- [accumulators] charge of all of them together, from 0 to 1.
     try(s.name .. "/accumulators", function()
       local en, cap = 0, 0
-      for _, e in pairs(s.find_entities_filtered{force = force, type = "accumulator"}) do
+      for _, e in pairs(owned("accumulator")) do
         en = en + e.energy
         cap = cap + (prop(e, "electric_buffer_size") or 0)
       end
@@ -1072,7 +1148,7 @@ for _, s in pairs(game.surfaces) do
     -- Any one pole can report for its whole network.
     try(s.name .. "/electric", function()
       local nets = {}
-      for _, p in pairs(s.find_entities_filtered{force = force, type = "electric-pole"}) do
+      for _, p in pairs(owned("electric-pole")) do
         local id = p.electric_network_id
         if id and not nets[id] then
           nets[id] = p
@@ -1138,7 +1214,7 @@ for _, s in pairs(game.surfaces) do
           table.insert(L.research_needs, ing.name)
         end
       end
-      for _, e in pairs(s.find_entities_filtered{force = force, type = "lab"}) do
+      for _, e in pairs(owned("lab")) do
         L.count = L.count + 1
         inc(L.status, stat(e))
         if ings then
@@ -1160,7 +1236,7 @@ for _, s in pairs(game.surfaces) do
     try(s.name .. "/storage", function()
       S.storage = {}
       for _, ty in pairs({"cargo-landing-pad", "space-platform-hub"}) do
-        local ok, list = call(s, "find_entities_filtered", {force = force, type = ty})
+        local ok, list = pcall(owned, ty)
         if ok then
           for _, e in pairs(list) do
             table.insert(S.storage, {
@@ -1280,7 +1356,7 @@ for _, s in pairs(game.surfaces) do
 
       -- Wired roboports: what they send, and on which signals. Stops at 40.
       local robo = {}
-      local okrb, rlist = call(s, "find_entities_filtered", {force = force, type = "roboport"})
+      local okrb, rlist = pcall(owned, "roboport")
       if okrb then
         for _, e in pairs(rlist) do
           local w = nets(e)
@@ -1304,12 +1380,9 @@ for _, s in pairs(game.surfaces) do
       if #robo > 0 then
         S.circuit_roboports = robo
       end
-      local okl, list = call(s, "find_entities_filtered", {
-        force = force,
-        type = {
-          "assembling-machine", "furnace", "rocket-silo", "inserter", "mining-drill", "pump",
-          "offshore-pump",
-        },
+      local okl, list = pcall(owned, {
+        "assembling-machine", "furnace", "rocket-silo", "inserter", "mining-drill", "pump",
+        "offshore-pump",
       })
       if not okl then
         return
@@ -1382,7 +1455,7 @@ for _, s in pairs(game.surfaces) do
 
     -- [requests] requester and buffer chests holding less than they ask for.
     try(s.name .. "/requests", function()
-      local okl, list = call(s, "find_entities_filtered", {force = force, type = "logistic-container"})
+      local okl, list = pcall(owned, "logistic-container")
       if not okl then
         return
       end
@@ -1464,7 +1537,7 @@ for _, s in pairs(game.surfaces) do
     -- [reserves] contents of plain chests, which robots cannot see, such as reserves kept
     -- beside a rocket silo. At most 80 items.
     try(s.name .. "/reserves", function()
-      local okc, list = call(s, "find_entities_filtered", {force = force, type = "container"})
+      local okc, list = pcall(owned, "container")
       if not okc then
         return
       end
@@ -1586,7 +1659,12 @@ end)
 -- ============================================================================
 -- 5. Write the file
 -- ============================================================================
--- The file is written only on the computer of the player who ran the command.
-local fn = "factory-report.json"
-helpers.write_file(fn, helpers.table_to_json(R), false, game.player and game.player.index or nil)
-game.print("Factory report written to script-output/" .. fn .. " (" .. #R.errors .. " errors)")
+-- In the mod, HOST decides where it goes. From the console, the file is written only on
+-- the computer of the player who ran the command.
+if HOST then
+  HOST.defer(function() HOST.finish(R) end)
+else
+  local fn = "factory-report.json"
+  helpers.write_file(fn, helpers.table_to_json(R), false, game.player and game.player.index or nil)
+  game.print("Factory report written to script-output/" .. fn .. " (" .. #R.errors .. " errors)")
+end

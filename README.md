@@ -30,7 +30,7 @@ It worked: science went from 9 to 15 packs a minute. Two labs are still waiting 
 ## What you need
 
 - Python 3.9 or later, with nothing extra to install.
-- Factorio 2.1 to make your own reports. It has been used with Space Age, in single player. The base game alone, other mods and multiplayer haven't been tried.
+- Factorio 2.1 to make your own reports. It has been used with Space Age, in single player. The base game alone and other mods haven't been tried.
 - [Claude Code](https://claude.com/claude-code), only if you want Claude to do the reviewing.
 
 The commands differ a little by system. This page shows the Windows form; on a Mac or Linux, type `python3` instead of `py`.
@@ -117,8 +117,41 @@ With more than one map, `compare.py` and `show.py` need `--map` too. Both cover 
 
 **If it can't find Factorio:** it looks in the log of the last time you played, so start the game once. If that doesn't help, set the environment variable `FACTORIO_EXE` to the program. The script has been used with the Steam version on Windows. On Mac and Linux it has only been tested with a stand-in for the game, so use the command below if it doesn't work there.
 
+### Or use the mod
+If you already play with mods, the mod can make reports on a timer while you play. It doesn't change the factory, and works in small steps so the game doesn't freeze: in a 59-hour factory, the slowest step took 66 ms.
+
+If you don't use mods, stay with `report.py`: with any mod installed, achievements are counted separately and don't register on Steam.
+
+1. Build it and put it in Factorio's mods folder, then restart the game:
+   ```
+   py -I scripts/build-mod.py --install
+   ```
+2. Play. The first report comes after a minute, then one every 30 minutes.
+3. Import the reports. This keeps running and picks up new ones as they appear; Ctrl+C stops it. The first time, name the map:
+   ```
+   py -I scripts/watch.py --map my-factory
+   ```
+   Use `--once` to import what's there and stop.
+
+The settings are under Settings > Mod settings > Map, and you can change them while you play:
+
+| Setting | Default | |
+|---|---|---|
+| Make reports automatically | on | Off leaves only the command |
+| Minutes between reports | 30 | 1 to 1440, in game time |
+| Ticks between steps | 1 | Higher is gentler. 0 does it all at once, with a short freeze |
+| Reports to keep | 100 | Older files are deleted. 0 keeps them all |
+| Say when a report is written | off | A message in the console |
+| Multiplayer: who saves reports | The server | Or admins, or everyone |
+
+Type `/factory-report` in the console for a report right now, or `/factory-report status` to see when the next one is due. In multiplayer, only admins can.
+
+Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 130 KB for a big factory.
+
+The mod has been tested in single player and on a dedicated server with nobody connected. Other players joining, and a game hosted from the menu, haven't been tried.
+
 ### Or run the command in the game
-Use this if the script can't start Factorio.
+Use this if you can't use either of the others.
 
 > [!WARNING]
 > **Only run the command in a copy of your save.** Any `/c` command turns off achievements for good in the save it runs in. The steps below make a copy first. Never save over your real game with it.
@@ -184,7 +217,7 @@ Edit [factory-report.lua](factory-report.lua), never `factory-report-command.txt
 py -I scripts/test.py
 ```
 
-That builds the one-line command, runs both versions against a mock of the game, and checks the results. It needs Lua 5.4 or later, which nothing else does:
+That builds the one-line command, runs the script in each form it has against a mock of the game, and checks the results. It needs Lua 5.4 or later, which nothing else does:
 
 | Windows | Mac | Debian or Ubuntu |
 |---|---|---|

@@ -387,6 +387,16 @@ helpers = {
 local path = assert(arg[1], "usage: lua mock-harness.lua <script.lua>")
 local src = assert(io.open(path)):read("*a"):gsub("^/c ", "")
 local chunk = assert(load(src, "=" .. path))
-chunk()
+if arg[2] then
+  -- Run it the way the mod does, one step at a time. arg[2] is mod/queue.lua.
+  local queue, steps = assert(loadfile(arg[2]))()(), 0
+  HOST = {defer = queue.defer, finish = function(report) helpers.write_file("factory-report.json", enc(report)) end}
+  chunk()
+  assert(not written, "the mod's report ran at once instead of in steps")
+  repeat steps = steps + 1 until not queue.run()
+  assert(steps > 20, "only " .. steps .. " steps")
+else
+  chunk()
+end
 assert(written, "script did not call helpers.write_file")
 print("[harness] wrote out-" .. written.fn .. " (" .. #written.data .. " bytes, for player " .. tostring(written.idx) .. ")")

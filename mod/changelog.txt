@@ -1,0 +1,4 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+  Features:
+    - First version. Makes factory reports on a timer, or with the /factory-report command.

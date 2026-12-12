@@ -17,6 +17,9 @@ Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline 
 - `prop` and `call` hide fields that don't exist. Check new ones against the installed API docs (`doc-html/runtime-api.json` in the folder the game is installed in) or lua-api.factorio.com, and recheck them all after a game update.
 - Use `--` comments and normal strings. The build refuses `[[ ]]`.
 - `scripts/report.py` runs the whole script as one function inside a temporary mod. Keep it working there too: no `game.player` without a fallback.
+- `mod/` is the installable mod. `scripts/build-mod.py` adds `factory-report.lua` to it as a function that gets `HOST`, which runs each `try` section in a later tick. So code outside a section can't use a section's result, and buildings can disappear between sections.
+- In `mod/control.lua`, `storage` must change the same way on every computer in a multiplayer game. Read the comment at its top first. Raise the version in `mod/info.json` and add to `mod/changelog.txt` when the mod changes.
+- Searching a surface is slow. Get the player's own buildings with `owned(types)`, which shares one search, and add new types to `TYPES`.
 - Run `scripts/test.py` after every change, and if Factorio is installed, `scripts/report.py --out test/out/real.json` to try it in the real game. The mock error "platform-1/items: no stats for platform in mock" is expected.
 - `test/mock-harness.lua` and `example/` hold invented data only. Never copy numbers or coordinates from a real map into them.
 

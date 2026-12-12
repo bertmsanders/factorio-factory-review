@@ -1,7 +1,9 @@
-"""Build the one-liner, run it and the script against a mock of the game, and check the results.
+"""Run the report script against a mock of the game in each form it has, and check the results:
+as written, as the one-line command, and in steps as in the installable mod.
 
 Usage: scripts/test.py        needs Lua 5.4 or later
 """
+import importlib
 import json
 import os
 import pathlib
@@ -12,6 +14,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build
 import report
+
+build_mod = importlib.import_module("build-mod")
 
 OUT = build.ROOT / "test" / "out"
 REPORT = OUT / "out-factory-report.json"
@@ -40,14 +44,15 @@ def in_order(x):
     return x
 
 
-def run(lua, script):
+def run(lua, script, *extra):
     REPORT.unlink(missing_ok=True)
-    done = subprocess.run([lua, str(build.ROOT / "test" / "mock-harness.lua"), str(script)], cwd=OUT, capture_output=True, text=True)
+    done = subprocess.run([lua, str(build.ROOT / "test" / "mock-harness.lua"), str(script), *map(str, extra)], cwd=OUT, capture_output=True, text=True)
     if done.returncode or not REPORT.exists():
         sys.exit(f"FAILED: {script.name}\n{done.stdout}{done.stderr}")
     report = json.loads(REPORT.read_text(encoding="utf-8"))
-    errors = report.pop("errors")
-    if len(errors) != 1 or "no stats for platform in mock" not in errors[0]:
+    errors = sorted(report.pop("errors"))
+    expected = ["no stats for platform in mock", "Unknown entity type: lightning-attractor"]
+    if len(errors) != 2 or any(e not in got for e, got in zip(expected, errors)):
         sys.exit(f"FAILED: {script.name} reported unexpected errors: {errors}")
 
     surfaces = {s["name"]: s for s in report["surfaces"]}
@@ -69,16 +74,23 @@ def run(lua, script):
 OUT.mkdir(parents=True, exist_ok=True)
 lua = find_lua()
 build.build()
-if run(lua, build.SOURCE) != run(lua, build.COMMAND):
+expected = run(lua, build.SOURCE)
+if run(lua, build.COMMAND) != expected:
     sys.exit("FAILED: the script and the one-liner give different reports")
+if run(lua, build.SOURCE, build.ROOT / "mod" / "queue.lua") != expected:
+    sys.exit("FAILED: the installable mod, which works in steps, gives a different report")
 
-# The mod that scripts/report.py makes: check that it's valid Lua and reports exactly once.
+# The temporary mod that scripts/report.py makes: check that it reports exactly once.
+# And check that all the Lua in both mods can be read.
 mod = OUT / "control.lua"
 mod.write_text("script = {on_nth_tick = function(_, f) f() f() end}\nlocal runs = 0\n"
                + report.CONTROL.replace("{script}", "runs = runs + 1") + "\nassert(runs == 1, 'ran ' .. runs .. ' times')\n"
-               + "assert(loadfile('real-control.lua'))\n", encoding="utf-8")
+               + "assert(loadfile('real-control.lua'))\n"
+               + "".join(f"assert(loadfile('{p.as_posix()}'))\n" for p in sorted((build.ROOT / "mod").glob("*.lua")))
+               + "assert(type(assert(loadfile('report.lua'))()) == 'function')\n", encoding="utf-8")
+(OUT / "report.lua").write_text(build_mod.report_lua(), encoding="utf-8")
 (OUT / "real-control.lua").write_text(report.control_lua(), encoding="utf-8")
 done = subprocess.run([lua, mod.name], cwd=OUT, capture_output=True, text=True)
 if done.returncode:
     sys.exit(f"FAILED: the mod\n{done.stderr}")
-print("PASS: the script, the one-liner and the mod")
+print("PASS: the script, the one-liner and both mods")

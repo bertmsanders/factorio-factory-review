@@ -33,7 +33,8 @@ from contextlib import contextmanager
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import maps
 
-MOD = "factory-report"
+MOD = "factory-report-once"
+INSTALLED = "factory-report"  # the mod from scripts/build-mod.py. Not needed in the copy.
 TICKS = 300  # 5 seconds of game time. The mod reports on a tick divisible by 120, so this always includes one.
 TIMEOUT = 600  # seconds
 
@@ -151,7 +152,8 @@ def make_report(save):
             "factorio_version": version, "dependencies": ["base"]}), encoding="utf-8")
         listing = mods / "mod-list.json"
         enabled = json.loads(listing.read_text(encoding="utf-8")) if listing.exists() else {"mods": []}
-        enabled["mods"] = [m for m in enabled["mods"] if m["name"] != MOD] + [{"name": MOD, "enabled": True}]
+        enabled["mods"] = [m for m in enabled["mods"] if m["name"] not in (MOD, INSTALLED)] + [
+            {"name": INSTALLED, "enabled": False}, {"name": MOD, "enabled": True}]
         listing.write_text(json.dumps(enabled), encoding="utf-8")
 
         config = tmp / "config.ini"

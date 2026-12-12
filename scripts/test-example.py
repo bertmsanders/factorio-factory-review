@@ -19,9 +19,9 @@ import json, pathlib, re, sys, zipfile
 args = sys.argv[1:]
 value = lambda name: pathlib.Path(args[args.index(name) + 1])
 mods = value("--mod-directory")
-assert (mods / "factory-report_0.0.1" / "control.lua").exists()
+assert (mods / "factory-report-once_0.0.1" / "control.lua").exists()
 enabled = [m["name"] for m in json.loads((mods / "mod-list.json").read_text(encoding="utf-8"))["mods"] if m["enabled"]]
-assert enabled == ["base", "factory-report"], enabled
+assert enabled == ["base", "factory-report-once"], enabled
 out = pathlib.Path(re.search("write-data=(.+)", value("--config").read_text(encoding="utf-8")).group(1)) / "script-output"
 out.mkdir()
 with zipfile.ZipFile(value("--benchmark")) as save:
@@ -127,7 +127,33 @@ def main():
         run(report, "--save", "broken", expect="couldn't copy broken.zip", fails=True)
         run(report, "--save", "nothing", expect="no save called", fails=True)
         run(report, "--every", "0", expect="--every needs a number", fails=True)
-    print("PASS: the example imports and compares as described, and reports are made from saves")
+
+        # Reports from the installable mod.
+        watch, written = "scripts/watch.py", game / "script-output" / "factory-report"
+
+        def from_mod(seed, ticks):
+            data = json.loads(before["report-2.json"])
+            data["game"].update(seed=seed, tick=ticks)
+            (written / seed).mkdir(parents=True, exist_ok=True)
+            (written / seed / f"{ticks}.json").write_text(json.dumps(data), encoding="utf-8")
+
+        run(watch, "--once", expect="0 new report(s)")
+        now = later["game"]["tick"]
+        for ticks in (now + 10000, now + 2000, 5):  # the last is from before the map's other reports
+            from_mod("1234567890", ticks)
+        (written / "1234567890" / f"{now + 20000}.json").write_text('{"game": {"ti', encoding="utf-8")
+        from_mod("77", 1000)
+        run(watch, "--once", expect=[f"imported snapshot 4 (tick {now + 2000},", f"imported snapshot 5 (tick {now + 10000},",
+                                     "isn't tracked (seed 77)", "2 new report(s)"])
+        run(watch, "--once", expect="0 new report(s)")
+        run("scripts/new-map.py", "second", expect="created maps/second")
+        run(watch, "--once", "--map", "second", expect=["second: stored map seed 77", "imported snapshot 1", "1 new report(s)"])
+        run(watch, "--map", "nothing", expect="no map called", fails=True)
+
+        run("scripts/build-mod.py", "--install", expect=["built dist/factory-report_", "installed in"])
+        if not list((game / "mods").glob("factory-report_*.zip")):
+            sys.exit("FAILED: the mod wasn't installed")
+    print("PASS: the example imports and compares as described, and reports arrive from saves and from the mod")
 
 
 if __name__ == "__main__":
