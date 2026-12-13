@@ -62,10 +62,15 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
                 {"name": "processing-unit", "level": 1, "units": 300, "unit_seconds": 30, "progress": 0, "packs": {item: 1 for item in labs["research_needs"]}}],
             "recipe_productivity": {}, "bonuses": {"mining_drill_productivity_bonus": 0.1, "laboratory_speed_modifier": 0},
             "tech": {"researched_count": 60, "levels": {"mining-productivity": 1}, "planets_discovered": [],
+                     "available": [
+                         {"name": "low-density-structure", "level": 1, "units": 2600, "unit_seconds": 30, "packs": {item: 1 for item in labs["research_needs"]}},
+                         {"name": "advanced-oil-processing", "level": 1, "units": 75, "unit_seconds": 30, "packs": {item: 1 for item in labs["research_needs"]}},
+                         {"name": "steam-power", "level": 1, "trigger": "craft-item", "packs": {}}],
                      "key": {"logistic-system": False, "space-science-pack": False}},
         },
         "launches": {"rockets": 0, "items": {}},
-        "players": [{"index": 1, "surface": "nauvis", "slots": 80, "empty_slots": 77, "inventory": {"engine-unit": 12, "pipe": 100, "steel-plate": 50}}],
+        "players": [{"index": 1, "surface": "nauvis", "slots": 80, "empty_slots": 77, "inventory": {"engine-unit": 12, "pipe": 100, "steel-plate": 50},
+                     "armor": "modular-armor", "equipment": {"solar-panel-equipment": 8, "personal-roboport-equipment": 1}}],
         "surfaces": [{
             "name": "nauvis", "planet": "nauvis", "pollution": 5000, "evolution": 0.3,
             "crafting": crafting,
@@ -85,7 +90,8 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
             ],
             "drills_without_ore": [],
             "defense": {"damaged": {}, "ghosts": {}, "turret_problems": [], "low_ammo_turrets": 0, "damaged_hotspots": [],
-                        "ghost_hotspots": [], "base_center": {"x": 100, "y": 100}},
+                        "ghost_hotspots": [], "base_center": {"x": 100, "y": 100},
+                        "turret_areas": [{"x": 416, "y": 96, "turrets": 6, "kills": 200 if engines_waiting else 230}, {"x": -32, "y": 96, "turrets": 4, "kills": 40 if engines_waiting else 45}]},
             "other": [
                 {"name": "lab", "type": "lab", "quality": "normal", "count": 10, "status": labs["status"]},
                 {"name": "steam-engine", "type": "generator", "quality": "normal", "count": 14, "status": {"working": 14}},
@@ -101,6 +107,13 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
             "logistics": [{"roboports": 4, "logistic_total": 40, "logistic_idle": 35, "construction_total": 30, "construction_idle": 30,
                            "charging": 2, "waiting_to_charge": 0, "contents": stock}],
             "tanks": [{"fluid": "petroleum-gas", "tanks": 2, "amount": tank, "capacity": 50000, "systems": 1, "system_amount": tank + 900, "system_capacity": 52000}],
+            "tank_groups": [{"fluid": "petroleum-gas", "tanks": 2, "amount": tank, "capacity": 50000, "x1": 180, "y1": 60, "x2": 183, "y2": 60, "feeds": {}}],
+            # The gears have no condition, so they pile up until the chest is full.
+            "outputs": [
+                {"recipe": "engine-unit", "item": "engine-unit", "machines": 1, "capped": 1, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0),
+                 "chests": [{"x": 122, "y": 80, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0)}]},
+                {"recipe": "iron-gear-wheel", "item": "iron-gear-wheel", "machines": 1, "capped": 0, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"],
+                 "chests": [{"x": 104, "y": 80, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"]}]}],
             "history": {"note": "items made per minute, latest first. 5h = one point per 5 hours, and so on", "items": history(hours, items)},
             "built": {"assembling-machine-2": {"built": sum(c["count"] for c in crafting if c["machine"] == "assembling-machine-2") + 3, "removed": 3},
                       "inserter": {"built": 160 if engines_waiting else 168, "removed": 12}},
@@ -145,6 +158,28 @@ def add_finished(reports):
         for group in data["surfaces"][0]["crafting"]:
             crafts = group["crafts_per_min_max"] * group["status"].get("working", 0) / group["count"] * hours * 60
             total[group["recipe"]] = group["finished"] = total.get(group["recipe"], 0) + round(crafts)
+
+
+def add_places(reports):
+    """Where the machines are: a row for each recipe, one machine every 4 tiles. The first ones do the work."""
+    for data in reports.values():
+        for row, group in enumerate(data["surfaces"][0]["crafting"]):
+            working = group["status"].get("working", 0)
+            group["places"] = [{"x": 100 + 4 * i, "y": 8 * row, "count": 1, "working": int(i < working),
+                                "finished": group["finished"] // group["count"]} for i in range(group["count"])]
+
+
+def add_totals(reports):
+    """Made and used since the start. Between the reports, exactly what the second one's rates say."""
+    total = {}
+    for data, minutes in zip(reports.values(), (600, 120)):
+        nauvis = data["surfaces"][0]
+        nauvis["totals"] = {}
+        for kind in ("items", "fluids"):
+            for name, r in nauvis[kind].items():
+                made, used = total.get(name, (0, 0))
+                total[name] = made + round(r["prod_10m"] * minutes), used + round(r["cons_10m"] * minutes)
+            nauvis["totals"][kind] = {name: {"made": total[name][0], "used": total[name][1]} for name in nauvis[kind]}
 
 
 def factory(per_minute, iron, copper, engine_status, chemical_status, chemical_missing):
@@ -198,13 +233,15 @@ REPORTS = {
     "report-1.json": report(
         20, 0.25, factory(9, 330, 150, {"working": 2}, {"working": 2, "item_ingredient_shortage": 2}, {"engine-unit": 2}),
         rates(9, 9, 330, 150), lab_group(5),
-        {"steel-plate": 800, "advanced-circuit": 300, "iron-plate": 1200}, True, 9.5, 41000),
+        {"steel-plate": 800, "advanced-circuit": 300, "iron-plate": 1200, "iron-gear-wheel": 600}, True, 9.5, 41000),
     "report-2.json": report(
         22, 0.8, factory(15, 400, 190, {"working": 4}, {"working": 4}, {}),
         rates(15, 16, 400, 190), lab_group(8),
-        {"steel-plate": 760, "advanced-circuit": 260, "engine-unit": 45, "iron-plate": 1150}, False, 11, 23000),
+        {"steel-plate": 760, "advanced-circuit": 260, "engine-unit": 45, "iron-plate": 1150, "iron-gear-wheel": 3600}, False, 11, 23000),
 }
 add_finished(REPORTS)
+add_places(REPORTS)
+add_totals(REPORTS)
 
 
 def text(data):

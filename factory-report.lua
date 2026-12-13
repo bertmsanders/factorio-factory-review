@@ -361,6 +361,23 @@ local function statsdump(st, useq)
   return out
 end
 
+-- Everything made and used since the start of the game. The difference between two reports
+-- divided by the time between them is the exact average.
+local function totals(st, useq)
+  local out = {}
+  for _, side in ipairs({{"input", "made"}, {"output", "used"}}) do
+    for _, names in pairs(useq and st[side[1] .. "_quality_counts"] or {st[side[1] .. "_counts"]}) do
+      for n, c in pairs(names) do
+        if c > 0 then
+          out[n] = out[n] or {made = 0, used = 0}
+          out[n][side[2]] = short(out[n][side[2]] + c)
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- Totals since the start of the game, and in the last hour, from any statistics.
 --   made, used   what to call the two sides, e.g. "built" and "removed"
 --   keep         optional: function(name, side) that says which ones to include
@@ -551,6 +568,32 @@ try("research/tech", function()
     end
   end
   table.sort(T.planets_discovered)
+
+  -- What could be researched next: everything whose prerequisites are done. A few are unlocked
+  -- by doing something, such as mining an item, instead of with science packs ("trigger").
+  T.available = {}
+  for name, t in pairs(techs) do
+    if prop(t, "enabled") and not prop(t, "researched") then
+      local ready = true
+      for _, p in pairs(prop(t, "prerequisites") or {}) do
+        ready = ready and prop(p, "researched")
+      end
+      if ready then
+        local tr, packs = prop(prop(t, "prototype"), "research_trigger"), {}
+        for _, ing in pairs(prop(t, "research_unit_ingredients") or {}) do
+          packs[ing.name] = ing.amount
+        end
+        table.insert(T.available, {
+          name = name,
+          level = prop(t, "level"),
+          units = not tr and prop(t, "research_unit_count") or nil,
+          unit_seconds = not tr and (prop(t, "research_unit_energy") or 0) / 60 or nil,
+          trigger = tr and tr.type or nil,
+          packs = packs,
+        })
+      end
+    end
+  end
   R.research = R.research or {}
   R.research.tech = T
 end)
@@ -578,6 +621,17 @@ try("players", function()
         T.slots = #inv
         T.empty_slots = inv.count_empty_stacks()
         T.inventory = contents(inv)
+      end
+
+      -- The armor they wear, and what is fitted in it.
+      local oka, worn = call(prop(p, "character") or p, "get_inventory", INV.character_armor)
+      local suit = oka and worn and worn[1]
+      if suit and prop(suit, "valid_for_read") then
+        T.armor = suit.name
+        T.equipment = {}
+        for _, q in pairs(prop(prop(suit, "grid"), "equipment") or {}) do
+          inc(T.equipment, q.name)
+        end
       end
       table.insert(R.players, T)
     end
@@ -810,6 +864,8 @@ for _, s in pairs(game.surfaces) do
             modules = {},
             recipe_quality = {},
             missing = {},
+            single = {},
+            chunk = {},
           }
           C[key] = g
 
@@ -824,7 +880,28 @@ for _, s in pairs(game.surfaces) do
 
         -- Crafts these machines have ever finished, with the extra ones from productivity. Two
         -- reports together give their real use.
-        g.finished = g.finished + (prop(e, "products_finished") or 0)
+        local made = prop(e, "products_finished") or 0
+        g.finished = g.finished + made
+
+        -- Where they are: one by one for the first 6, and per chunk.
+        local pos = e.position
+        local ck = chunkkey(pos)
+        local at = g.chunk[ck]
+        if not at then
+          at = {x = math.floor(pos.x / 32) * 32 + 16, y = math.floor(pos.y / 32) * 32 + 16, count = 0, working = 0, finished = 0}
+          g.chunk[ck] = at
+        end
+        local places = {at}
+        if g.count <= 6 then
+          local one = {x = math.floor(pos.x), y = math.floor(pos.y), count = 0, working = 0, finished = 0}
+          table.insert(g.single, one)
+          table.insert(places, one)
+        end
+        for _, a in pairs(places) do
+          a.count = a.count + 1
+          a.working = a.working + (sn == "working" and 1 or 0)
+          a.finished = a.finished + made
+        end
 
         -- For a starved machine, note what it lacks and where one example is.
         -- RP remembers recipes already looked up.
@@ -907,6 +984,18 @@ for _, s in pairs(game.surfaces) do
           end
         end
 
+        -- A small group lists every machine. A big one lists chunks, with the middle of each as
+        -- the position. Two blocks that make the same thing can then be told apart.
+        g.places = g.single
+        if g.count > 6 then
+          g.places = {}
+          for _, a in pairs(g.chunk) do
+            table.insert(g.places, a)
+          end
+        end
+        g.single = nil
+        g.chunk = nil
+
         -- Drop the working sums; they are not part of the report.
         g.prod_sum = nil
         g.eff_sum = nil
@@ -916,6 +1005,64 @@ for _, s in pairs(game.surfaces) do
         table.insert(S.crafting, g)
       end
       table.sort(S.crafting, function(a, b) return a.count > b.count end)
+    end)
+
+    -- [outputs] the chests that assemblers are emptied into. A machine without a condition
+    -- stops by itself once its chest is full, so "room" is how many more it will make.
+    try(s.name .. "/outputs", function()
+      local O, seen = {}, {}
+      local function controlled(e)
+        local okc, cb = call(e, "get_control_behavior")
+        return okc and cb and (prop(cb, "connect_to_logistic_network") or prop(cb, "circuit_enable_disable")) and true or false
+      end
+      for _, e in pairs(owned("inserter")) do
+        local m, c = prop(e, "pickup_target"), prop(e, "drop_target")
+        local ct = m and c and prop(m, "type") == "assembling-machine" and prop(c, "type")
+        if ct == "logistic-container" or ct == "container" then
+          local okr, rec = call(m, "get_recipe")
+          local rp = okr and rec and prop(prototypes.recipe, rec.name)
+
+          -- The first product that is an item. Fluids don't go into chests.
+          local item = nil
+          for _, p in pairs(rp and rp.products or {}) do
+            item = item or (p.type == "item" and p.name or nil)
+          end
+          local oki, inv = call(c, "get_inventory", INV.chest)
+          if item and oki and inv then
+            local g = O[rec.name]
+            if not g then
+              g = {recipe = rec.name, item = item, machines = 0, capped = 0, held = 0, room = 0, chests = {}}
+              O[rec.name] = g
+            end
+
+            -- Two inserters can empty one machine, and two machines can share a chest.
+            local mk, ck = "m" .. m.unit_number, rec.name .. c.unit_number
+            if not seen[mk] then
+              seen[mk] = true
+              g.machines = g.machines + 1
+              if controlled(m) or controlled(e) then
+                g.capped = g.capped + 1
+              end
+            end
+            if not seen[ck] then
+              seen[ck] = true
+              local okn, n = call(inv, "get_insertable_count", item)
+              local held, room = contents(inv)[item] or 0, okn and n or 0
+              g.held = g.held + held
+              g.room = g.room + room
+              if #g.chests < 12 then
+                table.insert(g.chests, {x = math.floor(m.position.x), y = math.floor(m.position.y), held = held, room = room})
+              end
+            end
+          end
+        end
+      end
+      if next(O) then
+        S.outputs = {}
+        for _, g in pairs(O) do
+          table.insert(S.outputs, g)
+        end
+      end
     end)
 
     -- [mining] drills and pumpjacks by type and resource, with their 8 busiest chunks.
@@ -1044,8 +1191,19 @@ for _, s in pairs(game.surfaces) do
         inc(GH, chunkkey(g.position))
       end
       D.ghost_hotspots = top(GH, 10)
+
+      -- Enemies killed by the turrets in each area of 64 x 64 tiles, to show where attacks come.
+      local KA = {}
       for _, t in pairs(owned({"ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"})) do
         local sn = stat(t)
+        local ax, ay = math.floor(t.position.x / 64), math.floor(t.position.y / 64)
+        local area = KA[ax .. "," .. ay]
+        if not area then
+          area = {x = ax * 64 + 32, y = ay * 64 + 32, turrets = 0, kills = 0}
+          KA[ax .. "," .. ay] = area
+        end
+        area.turrets = area.turrets + 1
+        area.kills = area.kills + (prop(t, "kills") or 0)
 
         -- Only ammo and artillery turrets hold ammo.
         local ammo = nil
@@ -1073,6 +1231,11 @@ for _, s in pairs(game.surfaces) do
             })
           end
         end
+      end
+
+      D.turret_areas = {}
+      for _, a in pairs(KA) do
+        table.insert(D.turret_areas, a)
       end
 
       -- Biters exist only on planets. Measure from the average roboport position,
@@ -1342,7 +1505,7 @@ for _, s in pairs(game.surfaces) do
     -- [tanks] fluid in storage tanks. A system is everything joined by pipes, so it holds
     -- a little more than its tanks.
     try(s.name .. "/tanks", function()
-      local T, seen = {}, {}
+      local T, seen, groups = {}, {}, {}
       for _, e in pairs(owned("storage-tank")) do
         local fl = fluids(e)
         if fl then
@@ -1358,6 +1521,20 @@ for _, s in pairs(game.surfaces) do
           g.amount = g.amount + (a or 0)
           g.capacity = g.capacity + (okc and c or 0)
           local oki, id = call(e, "get_fluid_segment_id", 1)
+
+          -- Tanks joined by pipes are one group, with the corners of the area it covers.
+          local px, py = math.floor(e.position.x), math.floor(e.position.y)
+          local gk = oki and id or "tank " .. e.unit_number
+          local q = groups[gk]
+          if not q then
+            q = {fluid = n, tanks = 0, amount = 0, capacity = 0, x1 = px, y1 = py, x2 = px, y2 = py, feeds = {}}
+            groups[gk] = q
+          end
+          q.tanks = q.tanks + 1
+          q.amount = q.amount + (a or 0)
+          q.capacity = q.capacity + (okc and c or 0)
+          q.x1, q.y1 = math.min(q.x1, px), math.min(q.y1, py)
+          q.x2, q.y2 = math.max(q.x2, px), math.max(q.y2, py)
           if oki and id and not seen[id] then
             seen[id] = true
             local okf, f = call(e, "get_fluid_segment_fluid", 1)
@@ -1375,6 +1552,22 @@ for _, s in pairs(game.surfaces) do
             g[k] = short(g[k])
           end
           table.insert(S.tanks, g)
+        end
+
+        -- Turrets, turbines and drills that are on a group's pipes. The game doesn't say this
+        -- for machines with recipes, or for pumps.
+        for _, e in pairs(owned({"fluid-turret", "generator", "mining-drill"})) do
+          local oki, id = call(e, "get_fluid_segment_id", 1)
+          local q = oki and id and groups[id]
+          if q then
+            inc(q.feeds, e.name)
+          end
+        end
+        S.tank_groups = {}
+        for _, q in pairs(groups) do
+          q.amount = short(q.amount)
+          q.capacity = short(q.capacity)
+          table.insert(S.tank_groups, q)
         end
       end
     end)
@@ -2288,6 +2481,7 @@ for _, s in pairs(game.surfaces) do
     try(s.name .. "/items", function()
       local st = force.get_item_production_statistics(s)
       S.items = statsdump(st, true)
+      S.totals = {items = totals(st, true)}
 
       -- [quality] items made and used above normal quality, in total and in the last hour.
       try(s.name .. "/quality", function()
@@ -2364,7 +2558,10 @@ for _, s in pairs(game.surfaces) do
     end)
 
     try(s.name .. "/fluids", function()
-      S.fluids = statsdump(force.get_fluid_production_statistics(s), false)
+      local st = force.get_fluid_production_statistics(s)
+      S.fluids = statsdump(st, false)
+      S.totals = S.totals or {}
+      S.totals.fluids = totals(st, false)
     end)
   end
 end

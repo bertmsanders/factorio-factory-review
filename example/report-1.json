@@ -57,6 +57,36 @@
     "mining-productivity": 1
    },
    "planets_discovered": [],
+   "available": [
+    {
+     "name": "low-density-structure",
+     "level": 1,
+     "units": 2600,
+     "unit_seconds": 30,
+     "packs": {
+      "automation-science-pack": 1,
+      "logistic-science-pack": 1,
+      "chemical-science-pack": 1
+     }
+    },
+    {
+     "name": "advanced-oil-processing",
+     "level": 1,
+     "units": 75,
+     "unit_seconds": 30,
+     "packs": {
+      "automation-science-pack": 1,
+      "logistic-science-pack": 1,
+      "chemical-science-pack": 1
+     }
+    },
+    {
+     "name": "steam-power",
+     "level": 1,
+     "trigger": "craft-item",
+     "packs": {}
+    }
+   ],
    "key": {
     "logistic-system": false,
     "space-science-pack": false
@@ -77,6 +107,11 @@
     "engine-unit": 12,
     "pipe": 100,
     "steel-plate": 50
+   },
+   "armor": "modular-armor",
+   "equipment": {
+    "solar-panel-equipment": 8,
+    "personal-roboport-equipment": 1
    }
   }
  ],
@@ -112,7 +147,93 @@
      "in_per_min_max": {
       "iron-ore": 450.0
      },
-     "finished": 405000
+     "finished": 405000,
+     "places": [
+      {
+       "x": 100,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 104,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 108,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 112,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 116,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 120,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 124,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 128,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 132,
+       "y": 0,
+       "count": 1,
+       "working": 1,
+       "finished": 33750
+      },
+      {
+       "x": 136,
+       "y": 0,
+       "count": 1,
+       "working": 0,
+       "finished": 33750
+      },
+      {
+       "x": 140,
+       "y": 0,
+       "count": 1,
+       "working": 0,
+       "finished": 33750
+      },
+      {
+       "x": 144,
+       "y": 0,
+       "count": 1,
+       "working": 0,
+       "finished": 33750
+      }
+     ]
     },
     {
      "recipe": "copper-plate",
@@ -139,7 +260,51 @@
      "in_per_min_max": {
       "copper-ore": 225.0
      },
-     "finished": 180000
+     "finished": 180000,
+     "places": [
+      {
+       "x": 100,
+       "y": 8,
+       "count": 1,
+       "working": 1,
+       "finished": 30000
+      },
+      {
+       "x": 104,
+       "y": 8,
+       "count": 1,
+       "working": 1,
+       "finished": 30000
+      },
+      {
+       "x": 108,
+       "y": 8,
+       "count": 1,
+       "working": 1,
+       "finished": 30000
+      },
+      {
+       "x": 112,
+       "y": 8,
+       "count": 1,
+       "working": 1,
+       "finished": 30000
+      },
+      {
+       "x": 116,
+       "y": 8,
+       "count": 1,
+       "working": 0,
+       "finished": 30000
+      },
+      {
+       "x": 120,
+       "y": 8,
+       "count": 1,
+       "working": 0,
+       "finished": 30000
+      }
+     ]
     },
     {
      "recipe": "steel-plate",
@@ -166,7 +331,37 @@
      "in_per_min_max": {
       "iron-plate": 150.0
      },
-     "finished": 18000
+     "finished": 18000,
+     "places": [
+      {
+       "x": 100,
+       "y": 16,
+       "count": 1,
+       "working": 1,
+       "finished": 4500
+      },
+      {
+       "x": 104,
+       "y": 16,
+       "count": 1,
+       "working": 1,
+       "finished": 4500
+      },
+      {
+       "x": 108,
+       "y": 16,
+       "count": 1,
+       "working": 0,
+       "finished": 4500
+      },
+      {
+       "x": 112,
+       "y": 16,
+       "count": 1,
+       "working": 0,
+       "finished": 4500
+      }
+     ]
     },
     {
      "recipe": "automation-science-pack",
@@ -194,7 +389,30 @@
       "copper-plate": 27.0,
       "iron-gear-wheel": 27.0
      },
-     "finished": 10800
+     "finished": 10800,
+     "places": [
+      {
+       "x": 100,
+       "y": 24,
+       "count": 1,
+       "working": 1,
+       "finished": 3600
+      },
+      {
+       "x": 104,
+       "y": 24,
+       "count": 1,
+       "working": 0,
+       "finished": 3600
+      },
+      {
+       "x": 108,
+       "y": 24,
+       "count": 1,
+       "working": 0,
+       "finished": 3600
+      }
+     ]
     },
     {
      "recipe": "logistic-science-pack",
@@ -222,7 +440,30 @@
       "inserter": 22.5,
       "transport-belt": 22.5
      },
-     "finished": 18000
+     "finished": 18000,
+     "places": [
+      {
+       "x": 100,
+       "y": 32,
+       "count": 1,
+       "working": 1,
+       "finished": 6000
+      },
+      {
+       "x": 104,
+       "y": 32,
+       "count": 1,
+       "working": 1,
+       "finished": 6000
+      },
+      {
+       "x": 108,
+       "y": 32,
+       "count": 1,
+       "working": 0,
+       "finished": 6000
+      }
+     ]
     },
     {
      "recipe": "iron-gear-wheel",
@@ -249,7 +490,23 @@
      "in_per_min_max": {
       "iron-plate": 360.0
      },
-     "finished": 108000
+     "finished": 108000,
+     "places": [
+      {
+       "x": 100,
+       "y": 40,
+       "count": 1,
+       "working": 1,
+       "finished": 54000
+      },
+      {
+       "x": 104,
+       "y": 40,
+       "count": 1,
+       "working": 0,
+       "finished": 54000
+      }
+     ]
     },
     {
      "recipe": "copper-cable",
@@ -276,7 +533,23 @@
      "in_per_min_max": {
       "copper-plate": 180.0
      },
-     "finished": 108000
+     "finished": 108000,
+     "places": [
+      {
+       "x": 100,
+       "y": 48,
+       "count": 1,
+       "working": 1,
+       "finished": 54000
+      },
+      {
+       "x": 104,
+       "y": 48,
+       "count": 1,
+       "working": 0,
+       "finished": 54000
+      }
+     ]
     },
     {
      "recipe": "electronic-circuit",
@@ -304,7 +577,23 @@
       "iron-plate": 180.0,
       "copper-cable": 540.0
      },
-     "finished": 108000
+     "finished": 108000,
+     "places": [
+      {
+       "x": 100,
+       "y": 56,
+       "count": 1,
+       "working": 1,
+       "finished": 54000
+      },
+      {
+       "x": 104,
+       "y": 56,
+       "count": 1,
+       "working": 0,
+       "finished": 54000
+      }
+     ]
     },
     {
      "recipe": "basic-oil-processing",
@@ -331,7 +620,23 @@
      "in_per_min_max": {
       "crude-oil": 2400.0
      },
-     "finished": 14400
+     "finished": 14400,
+     "places": [
+      {
+       "x": 100,
+       "y": 64,
+       "count": 1,
+       "working": 1,
+       "finished": 7200
+      },
+      {
+       "x": 104,
+       "y": 64,
+       "count": 1,
+       "working": 0,
+       "finished": 7200
+      }
+     ]
     },
     {
      "recipe": "plastic-bar",
@@ -358,7 +663,16 @@
       "petroleum-gas": 1200.0,
       "coal": 60.0
      },
-     "finished": 72000
+     "finished": 72000,
+     "places": [
+      {
+       "x": 100,
+       "y": 72,
+       "count": 1,
+       "working": 1,
+       "finished": 72000
+      }
+     ]
     },
     {
      "recipe": "sulfur",
@@ -385,7 +699,16 @@
       "petroleum-gas": 1800.0,
       "water": 1800.0
      },
-     "finished": 0
+     "finished": 0,
+     "places": [
+      {
+       "x": 100,
+       "y": 80,
+       "count": 1,
+       "working": 0,
+       "finished": 0
+      }
+     ]
     },
     {
      "recipe": "advanced-circuit",
@@ -414,7 +737,37 @@
       "plastic-bar": 60.0,
       "copper-cable": 120.0
      },
-     "finished": 18000
+     "finished": 18000,
+     "places": [
+      {
+       "x": 100,
+       "y": 88,
+       "count": 1,
+       "working": 1,
+       "finished": 4500
+      },
+      {
+       "x": 104,
+       "y": 88,
+       "count": 1,
+       "working": 1,
+       "finished": 4500
+      },
+      {
+       "x": 108,
+       "y": 88,
+       "count": 1,
+       "working": 0,
+       "finished": 4500
+      },
+      {
+       "x": 112,
+       "y": 88,
+       "count": 1,
+       "working": 0,
+       "finished": 4500
+      }
+     ]
     },
     {
      "recipe": "engine-unit",
@@ -442,7 +795,23 @@
       "iron-gear-wheel": 9.0,
       "pipe": 18.0
      },
-     "finished": 10800
+     "finished": 10800,
+     "places": [
+      {
+       "x": 100,
+       "y": 96,
+       "count": 1,
+       "working": 1,
+       "finished": 5400
+      },
+      {
+       "x": 104,
+       "y": 96,
+       "count": 1,
+       "working": 1,
+       "finished": 5400
+      }
+     ]
     },
     {
      "recipe": "chemical-science-pack",
@@ -477,7 +846,37 @@
       "x": 150,
       "y": 60
      },
-     "finished": 4500
+     "finished": 4500,
+     "places": [
+      {
+       "x": 100,
+       "y": 104,
+       "count": 1,
+       "working": 1,
+       "finished": 1125
+      },
+      {
+       "x": 104,
+       "y": 104,
+       "count": 1,
+       "working": 1,
+       "finished": 1125
+      },
+      {
+       "x": 108,
+       "y": 104,
+       "count": 1,
+       "working": 0,
+       "finished": 1125
+      },
+      {
+       "x": 112,
+       "y": 104,
+       "count": 1,
+       "working": 0,
+       "finished": 1125
+      }
+     ]
     }
    ],
    "mining": [
@@ -617,7 +1016,21 @@
     "base_center": {
      "x": 100,
      "y": 100
-    }
+    },
+    "turret_areas": [
+     {
+      "x": 416,
+      "y": 96,
+      "turrets": 6,
+      "kills": 200
+     },
+     {
+      "x": -32,
+      "y": 96,
+      "turrets": 4,
+      "kills": 40
+     }
+    ]
    },
    "other": [
     {
@@ -714,7 +1127,8 @@
      "contents": {
       "steel-plate": 800,
       "advanced-circuit": 300,
-      "iron-plate": 1200
+      "iron-plate": 1200,
+      "iron-gear-wheel": 600
      }
     }
    ],
@@ -727,6 +1141,53 @@
      "systems": 1,
      "system_amount": 41900,
      "system_capacity": 52000
+    }
+   ],
+   "tank_groups": [
+    {
+     "fluid": "petroleum-gas",
+     "tanks": 2,
+     "amount": 41000,
+     "capacity": 50000,
+     "x1": 180,
+     "y1": 60,
+     "x2": 183,
+     "y2": 60,
+     "feeds": {}
+    }
+   ],
+   "outputs": [
+    {
+     "recipe": "engine-unit",
+     "item": "engine-unit",
+     "machines": 1,
+     "capped": 1,
+     "held": 0,
+     "room": 2400,
+     "chests": [
+      {
+       "x": 122,
+       "y": 80,
+       "held": 0,
+       "room": 2400
+      }
+     ]
+    },
+    {
+     "recipe": "iron-gear-wheel",
+     "item": "iron-gear-wheel",
+     "machines": 1,
+     "capped": 0,
+     "held": 600,
+     "room": 4200,
+     "chests": [
+      {
+       "x": 104,
+       "y": 80,
+       "held": 600,
+       "room": 4200
+      }
+     ]
     }
    ],
    "history": {
@@ -1019,6 +1480,68 @@
      "cons_10m": 750.0,
      "prod_1h": 750.0,
      "cons_1h": 750.0
+    }
+   },
+   "totals": {
+    "items": {
+     "automation-science-pack": {
+      "made": 5400,
+      "used": 5400
+     },
+     "logistic-science-pack": {
+      "made": 5400,
+      "used": 5400
+     },
+     "chemical-science-pack": {
+      "made": 5400,
+      "used": 5400
+     },
+     "engine-unit": {
+      "made": 5400,
+      "used": 5400
+     },
+     "advanced-circuit": {
+      "made": 8100,
+      "used": 8100
+     },
+     "sulfur": {
+      "made": 2700,
+      "used": 2700
+     },
+     "plastic-bar": {
+      "made": 16200,
+      "used": 16200
+     },
+     "iron-plate": {
+      "made": 198000,
+      "used": 198000
+     },
+     "iron-ore": {
+      "made": 198000,
+      "used": 198000
+     },
+     "copper-plate": {
+      "made": 90000,
+      "used": 90000
+     },
+     "copper-ore": {
+      "made": 90000,
+      "used": 90000
+     },
+     "steel-plate": {
+      "made": 5400,
+      "used": 5400
+     }
+    },
+    "fluids": {
+     "petroleum-gas": {
+      "made": 202500,
+      "used": 202500
+     },
+     "crude-oil": {
+      "made": 450000,
+      "used": 450000
+     }
     }
    }
   }

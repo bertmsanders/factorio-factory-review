@@ -175,6 +175,30 @@ CREATE TABLE IF NOT EXISTS train_stops (
 CREATE TABLE IF NOT EXISTS combinators (
   snapshot_id INTEGER, surface TEXT, type TEXT, x INTEGER, y INTEGER, does TEXT, description TEXT
 );
+CREATE TABLE IF NOT EXISTS item_totals (
+  snapshot_id INTEGER, surface TEXT, kind TEXT, item TEXT, made REAL, used REAL
+);
+CREATE TABLE IF NOT EXISTS machine_places (
+  snapshot_id INTEGER, surface TEXT, recipe TEXT, machine TEXT, machine_quality TEXT,
+  x INTEGER, y INTEGER, count INTEGER, working INTEGER, finished INTEGER
+);
+CREATE TABLE IF NOT EXISTS output_chests (
+  snapshot_id INTEGER, surface TEXT, recipe TEXT, item TEXT, machines INTEGER, capped INTEGER,
+  held INTEGER, room INTEGER, chests_json TEXT
+);
+CREATE TABLE IF NOT EXISTS tank_groups (
+  snapshot_id INTEGER, surface TEXT, fluid TEXT, tanks INTEGER, amount REAL, capacity REAL,
+  x1 INTEGER, y1 INTEGER, x2 INTEGER, y2 INTEGER, feeds_json TEXT
+);
+CREATE TABLE IF NOT EXISTS turret_areas (
+  snapshot_id INTEGER, surface TEXT, x INTEGER, y INTEGER, turrets INTEGER, kills INTEGER
+);
+CREATE TABLE IF NOT EXISTS available_research (
+  snapshot_id INTEGER, name TEXT, level INTEGER, units INTEGER, unit_seconds REAL, trigger_type TEXT, packs_json TEXT
+);
+CREATE TABLE IF NOT EXISTS player_equipment (
+  snapshot_id INTEGER, player INTEGER, armor TEXT, item TEXT, count INTEGER
+);
 CREATE VIEW IF NOT EXISTS v_science AS
   SELECT s.id AS snapshot_id, s.hours_played, r.item, r.prod_10m, r.cons_10m, r.prod_1h, r.cons_1h
   FROM item_rates r JOIN snapshots s ON s.id = r.snapshot_id
@@ -300,6 +324,11 @@ def main():
     for p in lst(R.get("players")):
         for item, cnt in d(p.get("inventory")).items():
             insert(db, "player_items", sid, p.get("index"), p.get("surface"), item, cnt)
+        if p.get("armor"):
+            for item, cnt in (d(p.get("equipment")) or {None: None}).items():
+                insert(db, "player_equipment", sid, p.get("index"), p["armor"], item, cnt)
+    for t in lst(d(res.get("tech")).get("available")):
+        insert(db, "available_research", sid, t.get("name"), t.get("level"), t.get("units"), t.get("unit_seconds"), t.get("trigger"), js(t.get("packs")))
 
     for S in lst(R.get("surfaces")):
         sn = S.get("name")
@@ -318,6 +347,9 @@ def main():
                         st.get("working", 0), sum(st.get(k, 0) for k in STARVED), st.get("full_output", 0),
                         js(st), js(c.get("missing")), js(c.get("out_per_min_max")), js(c.get("in_per_min_max")), js(c.get("modules")),
                         c.get("avg_productivity"), c.get("avg_beacons"), c.get("crafts_per_min_max"), sp.get("x"), sp.get("y"), c.get("finished")))
+            for x in lst(c.get("places")):
+                insert(db, "machine_places", sid, sn, c.get("recipe"), c.get("machine"), c.get("machine_quality"),
+                       x.get("x"), x.get("y"), x.get("count"), x.get("working"), x.get("finished"))
         for m in lst(S.get("mining")):
             st = d(m.get("status"))
             db.execute("INSERT INTO mining VALUES (?,?,?,?,?,?,?,?,?)",
@@ -403,6 +435,15 @@ def main():
                                   ("pollution_sources", "pollution_sources", ("made", "absorbed"))):
             for name, v in d(S.get(key)).items():
                 insert(db, table, sid, sn, name, *(v.get(f"{side}{window}", 0) for side in names for window in ("", "_1h")))
+        for kind in ("items", "fluids"):
+            for item, v in d(d(S.get("totals")).get(kind)).items():
+                insert(db, "item_totals", sid, sn, kind[:-1], item, v.get("made"), v.get("used"))
+        for x in lst(S.get("outputs")):
+            insert(db, "output_chests", sid, sn, x.get("recipe"), x.get("item"), x.get("machines"), x.get("capped"), x.get("held"), x.get("room"), json.dumps(lst(x.get("chests"))))
+        for x in lst(S.get("tank_groups")):
+            insert(db, "tank_groups", sid, sn, x.get("fluid"), x.get("tanks"), x.get("amount"), x.get("capacity"), x.get("x1"), x.get("y1"), x.get("x2"), x.get("y2"), js(x.get("feeds")))
+        for x in lst(d(S.get("defense")).get("turret_areas")):
+            insert(db, "turret_areas", sid, sn, x.get("x"), x.get("y"), x.get("turrets"), x.get("kills"))
         hours = tick / 216000
         for item, lines in d(d(S.get("history")).get("items")).items():
             for size, points in d(lines).items():

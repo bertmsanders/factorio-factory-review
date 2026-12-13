@@ -98,13 +98,18 @@ def main():
             "engine-unit assembling-machine-2 | n=2 working=2 -> n=4 working=4",
             "=== real use in the 120 minutes", "chemical-science-pack assembling-machine-2 n=4 100%",
             "petroleum-gas 82% of 50000 -> 46% of 50000", "2 network 1: 11.0 of 12.6, 100% met, peak 11.4",
-            "2 no modules in 20 slots, 20 units", "assembling-machine-2 built 2", "small-biter killed 35", "rockets launched 0 -> 0",
+            "chemical-science-pack made 15.0 used 15.0", "petroleum-gas made 562.5", "iron-gear-wheel 180 (",
+            "iron-gear-wheel +3000 to 3600: iron-plate 50 0 of 1 machines have a condition, room in their chests for 1200",
+            "416,96: 30", "2 no modules in 20 slots, 20 units", "assembling-machine-2 built 2", "small-biter killed 35", "rockets launched 0 -> 0",
         ])
         run("scripts/compare.py", "1", "2", "--map", "example", "--surface", "vulcanus", expect="on vulcanus")
         run("scripts/show.py", expect=[
             "example snapshot 2", '"chemical-science-pack": 15.0', "low-density-structure level 1: 520 units left, 1.0 h, set by chemical-science-pack",
             "chemical-science-pack 1h: 8.8 8.4 8 ", "petroleum-gas 23000 of 50000 in 2 tank(s)", "copper-ore 2500000 at -240,180, 349 tiles",
-            "crude-oil 500% at 500,400", "if steam < 2000 then signal-A = 1 (low steam)", "electric-mining-drill 13000", "77 of 80 slots empty"])
+            "crude-oil 500% at 500,400", "if steam < 2000 then signal-A = 1 (low steam)", "electric-mining-drill 13000", "77 of 80 slots empty",
+            "advanced-oil-processing level 1: 75 units, 4 min", "low-density-structure level 1: 520 units, 26 min", "steam-power: not with packs, but by craft item",
+            "petroleum-gas: 2 joined at 180,60 to 183,60, 46% full", "iron-gear-wheel 1 of 1 machines, 3600 held, room for 1200 (104,80: 1200)",
+            "416,96: 230 by 6 turret(s)", "wears modular-armor with {'solar-panel-equipment': 8"])
         run("scripts/show.py", "1", "--map", "example", expect="example snapshot 1")
 
         run("scripts/compare.py", "1", expect="Usage:", fails=True)
@@ -217,11 +222,12 @@ def main():
         # A history from before the script read all this: the importer adds what's missing, and the old snapshot still shows.
         old = json.loads(before["report-1.json"])
         for part, names in ((old, ("launches", "players")), (old["research"], ("queue_cost",)), (old["surfaces"][0], (
-                "tanks", "history", "built", "combat", "pollution_sources", "patches", "belts", "combinators"))):
+                "totals", "outputs", "tank_groups", "tanks", "history", "built", "combat", "pollution_sources", "patches", "belts", "combinators"))):
             for name in names:
                 del part[name]
         for group in old["surfaces"][0]["crafting"]:
-            del group["finished"]
+            del group["finished"], group["places"]
+        del old["research"]["tech"]["available"], old["surfaces"][0]["defense"]["turret_areas"], old["surfaces"][0]["logistics"][0]["contents"]["iron-gear-wheel"]
         for name in ("modules", "module_slots", "avg_productivity", "units_per_min_max", "packs_per_min_max"):
             del old["surfaces"][0]["labs"][name]
         old["game"]["seed"] = "55"

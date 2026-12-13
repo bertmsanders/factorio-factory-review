@@ -146,7 +146,7 @@ The settings are under Settings > Mod settings > Map, and you can change them wh
 
 Type `/factory-report` in the console for a report right now, or `/factory-report status` to see when the next one is due. In multiplayer, only admins can.
 
-Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 165 KB for a big factory. It includes what every player on the team carries, with numbers instead of names.
+Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 210 KB for a big factory. It includes what every player on the team carries and wears, with numbers instead of names.
 
 The mod has been tested in single player and on a dedicated server with nobody connected. Other players joining, and a game hosted from the menu, haven't been tried.
 
@@ -231,7 +231,7 @@ To keep your maps in Git, use a **private** repository of your own, and remove t
 ## Known limits
 
 - **The report is one moment.** A machine counted as short of something may only be between deliveries. The rates (10 minutes and 1 hour) show what happens over time.
-- **Not recorded:** what's on underground belts and splitters, and the player's armor.
+- **Not recorded:** what's on underground belts and splitters.
 - **Some readings have never met a real factory.** Trains, spoilage, freezing and items above normal quality were tested in the game on ones a script made. If one looks wrong, please open an issue.
 - **`compare.py` and `show.py` list a fixed set of common items.** The rest is in the database.
 - **Game updates can break readings quietly.** The script skips fields the game no longer has, so a value can go missing without an error. It was written for 2.1.
@@ -253,7 +253,7 @@ That builds the one-line command, runs the script in each form it has against a 
 
 After changing one of the Python scripts, run `py -I scripts/test-example.py`. After changing the instructions for AI assistants, which [AGENTS.md](AGENTS.md) explains, run `py -I scripts/test-agents.py`. GitHub runs all three tests on Windows, Mac and Linux for every push.
 
-Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform and train stop names, what players carry, and your list of mods.
+Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform and train stop names, what players carry and wear, and your list of mods.
 
 ## License
 

@@ -98,7 +98,7 @@ Work through it in this order:
 1. **Did the user's changes work?** The notes list what they said they did since the last report. Confirm each one from the data.
 2. **What limits the factory now?** Start at the labs: which pack is missing, which machines make it, what they're short of, and so on back to the first thing that is at its maximum. That is the bottleneck. Everything after it is a symptom.
 3. **What will run out?** Stock falling faster than it's made, ore nearly gone, reserves not refilling, power peaks close to the most that can be made. For ore, `show.py` lists the nearest patches nothing mines.
-4. **What is wasted?** Uncapped machines making things nobody uses, idle stock with a good use, empty module slots in labs, one oil product filling its tanks while another runs short.
+4. **What is wasted?** Start at "what piled up" in `compare.py`: it shows the raw materials in everything that only went into storage, and whether the machines will stop by themselves. Then idle stock with a good use, empty module slots in labs, one oil product filling its tanks while another runs short.
 5. **What is broken?** Only where it applies: trains with no path or fuel, frozen buildings, items spoiling before they're used, robots queueing to charge, buildings lost to biters.
 
 How to read a machine's status:
@@ -107,7 +107,9 @@ How to read a machine's status:
 - **Disabled by a condition:** usually a cap doing its job.
 - **All working, none waiting:** at its maximum, so it may be the limit.
 
-Status is one moment. `compare.py` also prints real use between the two reports, which settles it: near 100% is a limit, and a low share with "working" now is luck. `show.py` prints how production grew over the whole game, so a first report already shows trends, and how long the research queue will take.
+Status is one moment. `compare.py` also prints real use between the two reports, which settles it: near 100% is a limit, and a low share with "working" now is luck. `show.py` prints how production grew over the whole game, so a first report already shows trends, how long the research queue will take, and which research can start now.
+
+Follow a material both ways. `compare.py` also lists who used the iron, steel, stone, plastic and red circuits. When one of them is short, that list often holds a cheaper fix than making more.
 
 Before recommending something, check it against the numbers: enough input for it, enough power, parts in stock. Give the expected gain. Coordinates help the user find things.
 

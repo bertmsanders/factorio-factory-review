@@ -63,6 +63,16 @@ def run(lua, script, *extra):
     unmet = {u["item"]: (u["short"], u["on_the_way"]) for u in nauvis["unmet_requests"]["items"]}
     patches = nauvis["patches"]["nearest"]
     checks = {
+        "where a small group is": (sorted((p["x"], p["count"], p["working"], p["finished"]) for c in nauvis["crafting"] if c["recipe"] == "iron-gear-wheel" for p in c["places"])[0], (10, 1, 1, 900)),
+        # Two inserters on one machine count once, and so does a chest that two machines share.
+        "output chests": ([(o["recipe"], o["machines"], o["capped"], o["held"], o["room"], len(o["chests"])) for o in nauvis["outputs"]], [("iron-gear-wheel", 2, 1, 700, 4700, 1)]),
+        "totals": ((nauvis["totals"]["items"]["iron-plate"], nauvis["totals"]["items"]["speed-module"], nauvis["totals"]["fluids"]["water"]),
+                   ({"made": 900, "used": 800}, {"made": 4, "used": 0}, {"made": 12000, "used": 11000})),
+        "research that can start": (sorted((t["name"], t.get("units"), t.get("unit_seconds"), t.get("trigger"), len(t["packs"])) for t in report["research"]["tech"]["available"]),
+                                    [("calcite-processing", None, None, "mine-entity", 0), ("steel-plate-productivity", 1500, 60, None, 1)]),
+        "armor": ([(p["armor"], p["equipment"]) for p in report["players"]], [("power-armor", {"battery-equipment": 2, "exoskeleton-equipment": 1})]),
+        "turret kills": ([a for a in nauvis["defense"]["turret_areas"] if a["kills"]][0]["kills"], 321),
+        "joined tanks": (next((q["tanks"], q["amount"], q["feeds"]) for q in nauvis["tank_groups"] if q["fluid"] == "water"), (2, 400, {"flamethrower-turret": 1})),
         "crafts finished": (next(c["finished"] for c in nauvis["crafting"] if c["recipe"] == "iron-gear-wheel"), 1000),
         "history": (nauvis["history"]["items"]["iron-plate"], {"1h": [900, 450, 450, 450, 450]}),
         "quality": (nauvis["quality"], [{"item": "speed-module", "quality": "rare", "made": 4, "used": 0, "made_1h": 4, "used_1h": 0}]),

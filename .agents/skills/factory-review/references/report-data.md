@@ -12,13 +12,18 @@ Every table has `snapshot_id`; most have `surface` (`nauvis`, `platform-1`, ...)
 | `surfaces` | Pollution, evolution and accumulator charge (0 to 1) per planet; state of each platform |
 | `item_rates` | Made and used per minute, over 10 minutes and 1 hour. `kind` is `item` or `fluid` |
 | `crafting` | Machines grouped by recipe and type: working, starved, output full, every status, missing ingredients, modules, maximum rates, and where one starved example is. `finished`*: crafts those machines have ever finished |
+| `machine_places`* | Where the machines of each `crafting` row are. Up to 6 machines: one row each. More: one row per chunk, with the middle of the chunk as its position |
+| `output_chests`* | What assemblers put into chests, by recipe. `capped`: machines with a condition on them or their inserter. `held` and `room`: how many are in the chests, and how many more fit before the machines stop |
+| `item_totals`* | Made and used since the start of the game. Subtract two snapshots for exact averages |
 | `labs` | Lab statuses, missing packs, packs the current research needs. *Modules and slots, and the most units and packs a minute the labs could use |
 | `research_queue`* | Units, time and packs for each research in the queue, and how far it is |
+| `available_research`* | What can be researched now, with its cost. `trigger_type`: unlocked by doing something, not with packs |
 | `mining`, `drill_chunks`, `ore` | Drills by resource, where they are, and ore left under them |
 | `power` | Watts used and made per network, by type of building. *Most that could be made, share of demand met (`satisfaction`, 1 = all), peak and average of the last hour |
 | `production_history`* | Made per minute over time, from the game's own graphs, for the main items. Goes back to before the first report. `hours_per_point` is 1, 5, 25 or 100 |
 | `quality_items`* | Items made and used above normal quality |
 | `tanks`* | Fluid in storage tanks, and in the whole pipe system they're part of. `(empty)` counts tanks with nothing in them |
+| `tank_groups`* | Storage tanks that are joined, the corners of the area they cover, and the turrets, turbines and drills on the same pipes |
 | `belts`* | What's on the belts, by item and type of belt. A lane is one side of one belt tile |
 | `ore_patches`* | Every ore patch on the explored map (nearest 150), its distance from the base, and how many of its chunks have drills. `mined_chunks = 0`: nothing mines it |
 | `built`*, `combat`* | Buildings placed and removed; enemies killed and buildings lost. Totals since the start, and the last hour |
@@ -38,7 +43,9 @@ Every table has `snapshot_id`; most have `surface` (`nauvis`, `platform-1`, ...)
 | `heating`* | Frozen buildings and the temperature of heat pipes, only on planets where things freeze |
 | `silos`* | Rocket parts and status of each silo |
 | `player_items`* | What each player carries. Players are numbered, not named |
+| `player_equipment`* | The armor each player wears, and what is fitted in it |
 | `defense` | Damage, ghosts, turret problems and nearby nests |
+| `turret_areas`* | Turrets and their kills per area of 64 x 64 tiles, since they were built. Subtract two snapshots to see where attacks come now |
 | `ships` | Platform size, thrusters, turrets, tanks |
 | `unautomated` | Unlocked recipes no machine is set to |
 | `extras` | `research_tech` (what's researched) `rocket` (items per rocket), and `launches`* (rockets launched and what they carried) |
@@ -83,13 +90,15 @@ SELECT snapshot_id, prod_10m, cons_10m, prod_1h, cons_1h FROM item_rates WHERE i
 - **`crafts_per_min_max` counts crafts, not items, and leaves out productivity.** Use `max_out_json` for items. Chemical science, for example, makes 2 packs per craft.
 - **Finished crafts include the extra ones from productivity,** so divide by the maximum with productivity in it, as the query above does. A machine that changed recipe takes its count with it, so `compare.py` skips groups whose number of machines changed.
 - **`avg_productivity` includes research** that makes a recipe more productive, such as steel. Reports made before mod version 0.2.1 leave it out: steel's `max_out_json` is too low there, and its real use too high.
-- **A group can hide a split.** Two blocks with the same recipe and machine are one row, with one example position.
+- **A group can hide a split.** Two blocks with the same recipe and machine are one row in `crafting`. `machine_places` tells them apart, and `compare.py` lists groups where some machines do far more than others.
+- **No condition doesn't mean no limit.** An assembler also stops when its output chest is full: see `room` in `output_chests`. And a condition doesn't mean a low limit, so check its number.
+- **Who used a material is worked out from finished crafts,** in `compare.py`. Machines built, removed or switched to another recipe between the reports can be missing from it.
 - **`missing_json` is a count of machines** short of each ingredient, not an amount.
 - **`heat_mw` is low between fuel cells,** because a reactor's neighbour bonus only counts while its neighbours burn. Use `heat_full_mw` for what the plant can do. `limit_mw` uses that too.
 - **The oldest point of `production_history` is only partly covered** when the game is younger than the window, so it reads low. Points are averages, so a short stop shows as a dip.
 - **A full belt lane may be moving or standing still.** Check whether what it feeds is short. On the inside of a bend a lane never counts as full, because fewer items fit.
 - **`power` totals and `satisfaction` are for all networks joined by a power switch,** while the list of buildings is for one of them.
-- **Not recorded:** what's on underground belts and splitters, armor and its modules, signals inside combinators, and whether two pipe lines are connected.
+- **Not recorded:** what's on underground belts and splitters, signals inside combinators, and which pipe line a machine with a recipe or a pump is on.
 - **Trains, spoilage, freezing and quality items were tested on ones a script made** in the real game, not in a factory that uses them. Check the first readings from one against the game.
 - **Unmet requests include deliveries on their way.** Take `on_the_way` off `short` to see what's really missing. Zero `network_stock` is the sign of a real shortage.
 - **Items built or picked up by hand** don't show in the production rates, so stock can jump without explanation.

@@ -98,6 +98,73 @@ for k, c in DB.items():
     if crafts > 0 and most > 0:
         use.append((crafts / most, k, c["count"]))
 for share, k, n in sorted(use, reverse=True): print(f"{k[0]:28s} {k[1]:22s} n={n:<4d} {share:5.0%}")
+
+def places(S): return {(c["recipe"], named(c["machine"], c["machine_quality"])): {(x["x"], x["y"], x["count"]): x["finished"] for x in c["places"]} for c in S.get("crafting") or [] if c.get("places")}
+PA, PB = places(FA), places(FB)
+if PA and PB:
+    print("=== the same machines doing very different amounts of work: share of the crafts, by place")
+    for k in sorted(PB):
+        # Only where nothing was built or removed in between.
+        if len(PB[k]) < 2 or set(PB[k]) != set(PA.get(k, {})): continue
+        done = {at: n - PA[k][at] for at, n in PB[k].items()}
+        total, machines = sum(done.values()), sum(at[2] for at in done)
+        if total <= 0 or min(done.values()) < 0: continue
+        # Compare each place's share of the work with its share of the machines.
+        ratio = {at: n / total / (at[2] / machines) for at, n in done.items()}
+        if max(ratio.values()) > 1.5 and min(ratio.values()) < 0.5:
+            print(f"{k[0]:28s} {k[1]:22s} " + "  ".join(f"{at[0]},{at[1]} (n={at[2]}): {done[at] / total:.0%}" for at in sorted(done, key=done.get, reverse=True)))
+
+# Where materials went. Finished crafts include free ones from productivity, which used nothing.
+MADE = {}
+for c in FB.get("crafting") or []:
+    if c.get("crafts_per_min_max") and c["recipe"] in (c.get("out_per_min_max") or {}): MADE.setdefault(c["recipe"], c)
+def needs(c): return {i: n / c["crafts_per_min_max"] for i, n in (c.get("in_per_min_max") or {}).items()} if c.get("crafts_per_min_max") else {}
+def users(item):
+    use = {}
+    for k, c in DB.items():
+        crafts = c["finished"] - DA.get(k, {}).get("finished", 0)
+        if crafts > 0 and needs(c).get(item): use[k[0]] = use.get(k[0], 0) + crafts / (1 + c["avg_productivity"]) * needs(c)[item] / minutes
+    return use
+def cost(item, raw, above=()):
+    """How much of a raw material is in one item, through everything it's made from."""
+    if item == raw: return 1
+    if item not in MADE or item in above: return 0
+    return sum(n * cost(i, raw, above + (item,)) for i, n in needs(MADE[item]).items()) / (MADE[item]["out_per_min_max"][item] / MADE[item]["crafts_per_min_max"])
+def total(S, item, side, kind="items"): return part(part(part(S, "totals"), kind), item).get(side)
+def between(item, side, kind="items"):
+    x, y = total(FA, item, side, kind), total(FB, item, side, kind)
+    return None if y is None or "totals" not in FA else (y - (x or 0)) / minutes
+if "totals" in FA and "totals" in FB:
+    print("=== exact average per minute between the two")
+    for kind in ("items", "fluids"):
+        for k in sorted(part(FB["totals"], kind)):
+            made, used = between(k, "made", kind), between(k, "used", kind)
+            if (k in keys or kind == "fluids") and (made or used): print(f"{k:26s} made {made:8.1f}   used {used:8.1f}")
+if minutes > 0:
+    print("=== who used it, per minute, worked out from finished crafts")
+    RAW = ("iron-plate", "copper-plate", "steel-plate", "stone", "plastic-bar", "advanced-circuit", "tungsten-plate", "holmium-plate", "lithium-plate")
+    for item in RAW:
+        use = sorted(users(item).items(), key=lambda x: -x[1])
+        if use:
+            all_used = sum(n for _, n in use)
+            print(f"{item:18s} {all_used:7.0f}  " + "  ".join(f"{k} {n:.0f} ({n / all_used:.0%})" for k, n in use[:8] if n / all_used >= 0.01))
+    print("=== what piled up in the robot networks, and the raw materials in it per minute")
+    def stored(S):
+        t = {}
+        for n in S.get("logistics") or []:
+            for i, c in (n.get("contents") or {}).items(): t[i] = t.get(i, 0) + c
+        return t
+    OA, OB, OUT = stored(FA), stored(FB), {x["item"]: x for x in FB.get("outputs") or []}
+    pile = []
+    for i in OB:
+        gain = OB[i] - OA.get(i, 0)
+        if gain > 0 and i in MADE:
+            raws = {r: gain * cost(i, r) / minutes for r in ("iron-plate", "copper-plate", "stone", "plastic-bar") if r != i}
+            if max(raws.values()) >= 5: pile.append((sum(raws.values()), i, gain, raws))
+    for _, i, gain, raws in sorted(pile, reverse=True)[:20]:
+        x = OUT.get(i)
+        limit = "" if not x else f"  {x['capped']} of {x['machines']} machines have a condition, room in their chests for {x['room']}"
+        print(f"{i:26s} +{gain} to {OB[i]}: " + ", ".join(f"{r} {n:.0f}" for r, n in raws.items() if n >= 1) + limit)
 print("=== tanks: share full")
 TA, TB = ({x["fluid"]: x for x in S.get("tanks") or []} for S in (FA, FB))
 def full(x): return f"{x['amount'] / x['capacity']:.0%} of {x['capacity']:.0f}" if x and x["capacity"] else "(none)"
@@ -118,6 +185,11 @@ def since(title, key, sides):
         if any(ds): print(f"{k:28s} " + "  ".join(f"{x} {v:.0f}" for x, v in zip(sides, ds) if v))
 since("buildings placed and removed", "built", ("built", "removed"))
 since("enemies killed and buildings lost", "combat", ("killed", "lost"))
+KA, KB = ({(x["x"], x["y"]): x["kills"] for x in part(S, "defense").get("turret_areas") or []} for S in (FA, FB))
+if KA and KB:
+    print("=== where turrets killed the most between the two (middle of each 64 x 64 area)")
+    for at, n in sorted(((k, n - KA.get(k, 0)) for k, n in KB.items()), key=lambda x: -x[1])[:10]:
+        if n > 0: print(f"{at[0]},{at[1]}: {n}")
 print("=== made above normal quality between the two")
 QA, QB = ({(x["item"], x["quality"]): x["made"] for x in S.get("quality") or []} for S in (FA, FB))
 for k in sorted(QB):

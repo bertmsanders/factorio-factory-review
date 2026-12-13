@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.3.0
+  Features:
+    - Output chests: how many more an assembler makes before its chest is full, and whether it has a condition.
+    - Where the machines of each group are, and how much each has made.
+    - Totals made and used since the start, for exact averages between two reports.
+    - Research that can start now, with its cost.
+    - Which storage tanks are joined and what they feed, and where turrets kill the most.
+    - The armor and equipment players wear.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.1
   Bugfixes:
     - The most a recipe can make now includes productivity from research. Steel showed too little.

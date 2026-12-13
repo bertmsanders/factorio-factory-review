@@ -8,7 +8,7 @@ end
 
 defines = {
   entity_status = {working = 1, no_ingredients = 2, full_output = 3, no_power = 4, low_power = 5, no_minable_resources = 6, waiting_for_source_items = 7, no_ammo = 8, item_ingredient_shortage = 9, fluid_ingredient_shortage = 10, missing_science_packs = 11, normal = 12, paused = 13, disabled_by_control_behavior = 14},
-  inventory = {chest = 1, fuel = 1, crafter_input = 2, crafter_output = 3, crafter_modules = 4, lab_input = 2, lab_modules = 3, cargo_landing_pad_main = 1, cargo_landing_pad_trash = 2, hub_main = 1, hub_trash = 2, turret_ammo = 1, artillery_turret_ammo = 1, agricultural_tower_input = 1, agricultural_tower_output = 2},
+  inventory = {character_armor = 5, chest = 1, fuel = 1, crafter_input = 2, crafter_output = 3, crafter_modules = 4, lab_input = 2, lab_modules = 3, cargo_landing_pad_main = 1, cargo_landing_pad_trash = 2, hub_main = 1, hub_trash = 2, turret_ammo = 1, artillery_turret_ammo = 1, agricultural_tower_input = 1, agricultural_tower_output = 2},
   space_platform_state = {waiting_at_station = 1, on_the_path = 2},
   flow_precision_index = {five_seconds = 0, one_minute = 1, ten_minutes = 2, one_hour = 3, ten_hours = 4, fifty_hours = 5, two_hundred_fifty_hours = 6, one_thousand_hours = 7},
   train_state = {on_the_path = 0, no_path = 1, wait_station = 2},
@@ -59,7 +59,8 @@ end
 local function inv(name, slots, contents_by_name)
   local arr, used = {}, 0
   for n, c in pairs(contents_by_name) do table.insert(arr, {name = n, count = c, quality = "normal"}) used = used + 1 end
-  local t = {name = name, get_contents = function() return arr end, count_empty_stacks = function() return slots - used end}
+  local t = {name = name, get_contents = function() return arr end, count_empty_stacks = function() return slots - used end,
+    get_insertable_count = function(n) return (slots - used) * 100 end}
   return setmetatable(t, {__len = function() return slots end, __index = function(_, k) error("LuaInventory doesn't contain key " .. tostring(k), 2) end})
 end
 local function invs(by_index) return function(i) return by_index[i] end end
@@ -118,11 +119,20 @@ local ore = entity({name = "iron-ore", type = "resource", amount = 50000})
 
 local subnet = strict("LuaElectricSubNetwork", {parent_network = strict("LuaElectricNetwork", {flow_last_tick = {maximum_production = 4e6, maximum_consumption = 2e6, consumption_satisfaction = 0.75}})})
 local function signals(list) local o = {} for _, s in ipairs(list) do table.insert(o, {value = {type = "item", name = s[1]}, min = s[2]}) end return o end
+-- two assemblers, the second with a condition, and the chest both are emptied into
+local gears = entity({name = "assembling-machine-3", type = "assembling-machine", status = 1, crafting_speed = 2.5, productivity_bonus = 0.1, products_finished = 900, position = {x = 10.5, y = -3.5},
+  get_recipe = function() return strict("LuaRecipe", {name = "iron-gear-wheel"}), Q.normal end,
+  get_beacons = function() return {1, 2} end,
+  get_module_inventory = function() return module_inv({{name = "speed-module-3", count = 4, quality = "rare"}}) end})
+local capped_gears = entity({name = "assembling-machine-1", type = "assembling-machine", position = {x = 14.5, y = -3.5},
+  get_recipe = function() return strict("LuaRecipe", {name = "iron-gear-wheel"}), Q.normal end,
+  get_control_behavior = function() return strict("LuaAssemblingMachineControlBehavior", {connect_to_logistic_network = true}) end})
+local gear_chest = entity({name = "passive-provider-chest", type = "logistic-container", get_inventory = invs({[1] = inv("chest", 48, {["iron-gear-wheel"] = 700})})})
 local nauvis_entities = {
-  entity({name = "assembling-machine-3", type = "assembling-machine", status = 1, crafting_speed = 2.5, productivity_bonus = 0.1, products_finished = 900,
-    get_recipe = function() return strict("LuaRecipe", {name = "iron-gear-wheel"}), Q.normal end,
-    get_beacons = function() return {1, 2} end,
-    get_module_inventory = function() return module_inv({{name = "speed-module-3", count = 4, quality = "rare"}}) end}),
+  gears,
+  entity({name = "inserter", type = "inserter", status = 1, pickup_target = gears, drop_target = gear_chest}),
+  entity({name = "inserter", type = "inserter", status = 1, pickup_target = gears, drop_target = gear_chest}),
+  entity({name = "inserter", type = "inserter", status = 1, pickup_target = capped_gears, drop_target = gear_chest}),
   -- starved: has 1 iron plate, needs 2
   entity({name = "assembling-machine-3", type = "assembling-machine", status = 9, crafting_speed = 1.25, productivity_bonus = 0, products_finished = 100,
     get_recipe = function() return strict("LuaRecipe", {name = "iron-gear-wheel"}), Q.normal end,
@@ -209,9 +219,10 @@ local nauvis_entities = {
   entity({name = "stone-wall", type = "wall", position = {x = 410.5, y = 310.5}, get_health_ratio = function() return 0.4 end}),
   entity({name = "stone-wall", type = "wall", position = {x = 411.5, y = 311.5}, get_health_ratio = function() return 1 end}),
   entity({name = "entity-ghost", type = "entity-ghost", ghost_name = "stone-wall", position = {x = 412.5, y = 312.5}}),
-  entity({name = "gun-turret", type = "ammo-turret", status = 1, position = {x = 408, y = 308}, get_health_ratio = function() return 0.9 end,
+  entity({name = "gun-turret", type = "ammo-turret", status = 1, kills = 321, position = {x = 408, y = 308}, get_health_ratio = function() return 0.9 end,
     get_inventory = invs({[1] = inv("turret_ammo", 1, {["firearm-magazine"] = 5})})}),
   entity({name = "laser-turret", type = "electric-turret", status = 4, position = {x = 420, y = 308}}),
+  entity({name = "flamethrower-turret", type = "fluid-turret", status = 1, position = {x = 2000, y = 2000}, get_fluid_segment_id = function() return 5 end}),
   entity({name = "roboport", type = "roboport", status = 1, position = {x = 40, y = 40}}),
   entity({name = "big-spitter-spawner", type = "unit-spawner", enemy = true, position = {x = 500, y = 500}}),
   entity({name = "biter-spawner", type = "unit-spawner", enemy = true, position = {x = 40, y = 2000}}),
@@ -427,6 +438,13 @@ local force = strict("LuaForce", {
     ["physical-projectile-damage-6"] = strict("LuaTechnology", {researched = true, level = 6}),
     ["physical-projectile-damage-7"] = strict("LuaTechnology", {researched = false, level = 7}),
     ["mining-productivity-3"] = strict("LuaTechnology", {researched = false, level = 5}),
+    -- one that can be started, one unlocked by mining, one that waits for the first, and one that is switched off
+    ["steel-plate-productivity"] = strict("LuaTechnology", {researched = false, enabled = true, level = 2, research_unit_count = 1500, research_unit_energy = 3600, research_unit_ingredients = {{name = "automation-science-pack", amount = 1}},
+      prerequisites = {done = strict("LuaTechnology", {researched = true})}, prototype = strict("LuaTechnologyPrototype", {})}),
+    ["calcite-processing"] = strict("LuaTechnology", {researched = false, enabled = true, level = 1, research_unit_count = 1, research_unit_energy = 0, research_unit_ingredients = {}, prerequisites = {},
+      prototype = strict("LuaTechnologyPrototype", {research_trigger = {type = "mine-entity", entity = "calcite"}})}),
+    ["not-yet"] = strict("LuaTechnology", {researched = false, enabled = true, level = 1, prerequisites = {later = strict("LuaTechnology", {researched = false})}}),
+    ["switched-off"] = strict("LuaTechnology", {researched = false, enabled = false, level = 1, prerequisites = {}}),
   },
   current_research = strict("LuaTechnology", {name = "mining-productivity-3", research_unit_energy = 3600, research_unit_ingredients = {{type = "item", name = "automation-science-pack", amount = 1}, {type = "item", name = "utility-science-pack", amount = 1}, {type = "item", name = "space-science-pack", amount = 1}}}),
   research_progress = 0.42,
@@ -455,7 +473,9 @@ game = strict("LuaGameScript", {
   player = strict("LuaPlayer", {force = force, index = 1}),
   forces = {player = force, enemy = strict("LuaForce", {get_evolution_factor = function(s) return 0.61 end,
     get_evolution_factor_by_pollution = function(s) return 0.4 end, get_evolution_factor_by_killing_spawners = function(s) return 0.05 end})},
-  players = {strict("LuaPlayer", {force = force, index = 1, character = entity({name = "character", type = "character", get_main_inventory = function() return inv("character_main", 80, {["iron-plate"] = 100}) end}), physical_surface = nauvis})},
+  players = {strict("LuaPlayer", {force = force, index = 1, character = entity({name = "character", type = "character",
+    get_inventory = function(i) assert(i == 5) return {strict("LuaItemStack", {valid_for_read = true, name = "power-armor", grid = strict("LuaEquipmentGrid", {equipment = {{name = "battery-equipment"}, {name = "battery-equipment"}, {name = "exoskeleton-equipment"}}})})} end,
+    get_main_inventory = function() return inv("character_main", 80, {["iron-plate"] = 100}) end}), physical_surface = nauvis})},
   train_manager = strict("LuaTrainManager", {
     get_trains = function(f) assert(f.force and f.surface) return f.surface.name == "aquilo" and trains or {} end,
     get_train_stops = function(f) assert(f.force and f.surface) return f.surface.name == "aquilo" and stops or {} end}),

@@ -60,11 +60,31 @@ for q in raw["research"].get("queue_cost") or []:
     print(f"{q['name']} level {q['level']}: {left:.0f} units left, " + (f"{slowest[0]:.1f} h, set by {slowest[1]}" if slowest[0] < float("inf") else f"no {slowest[1]} made or used in the last hour"))
 if "module_slots" in L:
     print("labs:", L["modules"] or "no modules", "in", L["module_slots"], "slots; most they could use per minute:", {k: round(v, 1) for k, v in now.items()})
+print("=== research that can start now, with the minutes it takes at full lab speed if no pack runs short")
+at_once = L.get("units_per_min_max", 0) * next((q["unit_seconds"] for q in raw["research"].get("queue_cost") or [] if q["name"] == raw["research"].get("current")), 0) * (1 + L.get("avg_productivity", 0))
+for t in sorted(part(raw["research"], "tech").get("available") or [], key=lambda t: (t.get("units") or 0) * (t.get("unit_seconds") or 0)):
+    if t.get("trigger"): print(f"{t['name']}: not with packs, but by {t['trigger'].replace('-', ' ')}")
+    else:
+        left = t["units"] * (1 - next((q["progress"] for q in raw["research"].get("queue_cost") or [] if q["name"] == t["name"]), 0))
+        print(f"{t['name']} level {t['level']}: {left:.0f} units" + (f", {left * t['unit_seconds'] / at_once:.0f} min" if at_once else "") + ", " + ", ".join(f"{n} {p}" for p, n in sorted((t["packs"] or {}).items())))
 print("=== made per minute over time, latest first (1h = one number per hour)")
 for item, lines in sorted(part(part(S, "history"), "items").items()):
     print(f"{item:26s} " + "  ".join(size + ": " + " ".join(f"{v:.0f}" if v >= 10 else f"{v:.2g}" for v in line) for size, line in (lines or {}).items()))
 print("=== tanks")
 for x in S.get("tanks") or []: print(f"{x['fluid']:26s} {x['amount']:.0f} of {x['capacity']:.0f} in {x['tanks']} tank(s), {x['systems']} pipe system(s)")
+for x in sorted(S.get("tank_groups") or [], key=lambda x: (x["fluid"], -x["tanks"])):
+    where = f"{x['x1']},{x['y1']}" + (f" to {x['x2']},{x['y2']}" if x["tanks"] > 1 else "")
+    print(f"  {x['fluid']}: {x['tanks']} joined at {where}, {x['amount'] / x['capacity'] if x['capacity'] else 0:.0%} full" + (", feeds " + ", ".join(f"{n} {k}" for k, n in x["feeds"].items()) if x["feeds"] else ""))
+print("=== output chests: machines without a condition, and how many more they make before the chest is full")
+for x in sorted(S.get("outputs") or [], key=lambda x: x["room"]):
+    if x["capped"] < x["machines"]:
+        print(f"{x['recipe']:28s} {x['machines'] - x['capped']} of {x['machines']} machines, {x['held']} held, " + (f"room for {x['room']}" if x["room"] else "full, so stopped")
+              + "  " + " ".join(f"({c['x']},{c['y']}: {c['room']})" for c in x["chests"][:6]))
+print("=== where the machines are: x,y and how many of them work. A position is the middle of a chunk when there are more than 6")
+for c in S.get("crafting") or []:
+    if c.get("places"): print(f"{c['recipe']:28s} {c['machine']:22s} " + "  ".join(f"{x['x']},{x['y']}" + (f" {x['working']}/{x['count']}" if x["count"] > 1 else " working" if x["working"] else "") for x in c["places"]))
+print("=== where turrets killed the most, since they were built (middle of each 64 x 64 area)")
+for x in sorted(part(S, "defense").get("turret_areas") or [], key=lambda x: -x["kills"])[:10]: print(f"{x['x']},{x['y']}: {x['kills']} by {x['turrets']} turret(s)")
 print("=== power")
 for n in S.get("electric") or []:
     if "demand" in n:
@@ -102,4 +122,6 @@ if S.get("quality"):
     print("=== above normal quality")
     for x in S["quality"]: print(f"{x['item']} ({x['quality']}): made {x['made']:.0f}, used {x['used']:.0f}; last hour {x['made_1h']:.0f} and {x['used_1h']:.0f}")
 print("=== players carry")
-for p in raw.get("players") or []: print(f"player {p['index']} on {p['surface']}, {p.get('empty_slots')} of {p.get('slots')} slots empty:", p.get("inventory"))
+for p in raw.get("players") or []:
+    print(f"player {p['index']} on {p['surface']}, {p.get('empty_slots')} of {p.get('slots')} slots empty:", p.get("inventory"))
+    if p.get("armor"): print(f"  wears {p['armor']} with", p["equipment"] or "nothing in it")
