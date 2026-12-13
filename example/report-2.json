@@ -20,6 +20,32 @@
    "low-density-structure",
    "processing-unit"
   ],
+  "queue_cost": [
+   {
+    "name": "low-density-structure",
+    "level": 1,
+    "units": 2600,
+    "unit_seconds": 30,
+    "progress": 0.8,
+    "packs": {
+     "automation-science-pack": 1,
+     "logistic-science-pack": 1,
+     "chemical-science-pack": 1
+    }
+   },
+   {
+    "name": "processing-unit",
+    "level": 1,
+    "units": 300,
+    "unit_seconds": 30,
+    "progress": 0,
+    "packs": {
+     "automation-science-pack": 1,
+     "logistic-science-pack": 1,
+     "chemical-science-pack": 1
+    }
+   }
+  ],
   "recipe_productivity": {},
   "bonuses": {
    "mining_drill_productivity_bonus": 0.1,
@@ -37,6 +63,23 @@
    }
   }
  },
+ "launches": {
+  "rockets": 0,
+  "items": {}
+ },
+ "players": [
+  {
+   "index": 1,
+   "surface": "nauvis",
+   "slots": 80,
+   "empty_slots": 77,
+   "inventory": {
+    "engine-unit": 12,
+    "pipe": 100,
+    "steel-plate": 50
+   }
+  }
+ ],
  "surfaces": [
   {
    "name": "nauvis",
@@ -68,7 +111,8 @@
      },
      "in_per_min_max": {
       "iron-ore": 450.0
-     }
+     },
+     "finished": 454500
     },
     {
      "recipe": "copper-plate",
@@ -93,7 +137,8 @@
      },
      "in_per_min_max": {
       "copper-ore": 225.0
-     }
+     },
+     "finished": 207000
     },
     {
      "recipe": "steel-plate",
@@ -119,7 +164,8 @@
      },
      "in_per_min_max": {
       "iron-plate": 150.0
-     }
+     },
+     "finished": 19800
     },
     {
      "recipe": "automation-science-pack",
@@ -146,7 +192,8 @@
      "in_per_min_max": {
       "copper-plate": 27.0,
       "iron-gear-wheel": 27.0
-     }
+     },
+     "finished": 12960
     },
     {
      "recipe": "logistic-science-pack",
@@ -173,7 +220,8 @@
      "in_per_min_max": {
       "inserter": 22.5,
       "transport-belt": 22.5
-     }
+     },
+     "finished": 19800
     },
     {
      "recipe": "iron-gear-wheel",
@@ -199,7 +247,8 @@
      },
      "in_per_min_max": {
       "iron-plate": 360.0
-     }
+     },
+     "finished": 118800
     },
     {
      "recipe": "copper-cable",
@@ -224,7 +273,8 @@
      },
      "in_per_min_max": {
       "copper-plate": 180.0
-     }
+     },
+     "finished": 129600
     },
     {
      "recipe": "electronic-circuit",
@@ -251,7 +301,8 @@
      "in_per_min_max": {
       "iron-plate": 180.0,
       "copper-cable": 540.0
-     }
+     },
+     "finished": 118800
     },
     {
      "recipe": "basic-oil-processing",
@@ -276,7 +327,8 @@
      },
      "in_per_min_max": {
       "crude-oil": 2400.0
-     }
+     },
+     "finished": 17280
     },
     {
      "recipe": "plastic-bar",
@@ -302,7 +354,8 @@
      "in_per_min_max": {
       "petroleum-gas": 1200.0,
       "coal": 60.0
-     }
+     },
+     "finished": 79200
     },
     {
      "recipe": "sulfur",
@@ -328,7 +381,8 @@
      "in_per_min_max": {
       "petroleum-gas": 1800.0,
       "water": 1800.0
-     }
+     },
+     "finished": 0
     },
     {
      "recipe": "advanced-circuit",
@@ -356,7 +410,8 @@
       "electronic-circuit": 60.0,
       "plastic-bar": 60.0,
       "copper-cable": 120.0
-     }
+     },
+     "finished": 20700
     },
     {
      "recipe": "engine-unit",
@@ -383,7 +438,8 @@
       "steel-plate": 18.0,
       "iron-gear-wheel": 18.0,
       "pipe": 36.0
-     }
+     },
+     "finished": 12960
     },
     {
      "recipe": "chemical-science-pack",
@@ -410,7 +466,8 @@
       "engine-unit": 15.0,
       "advanced-circuit": 22.5,
       "sulfur": 7.5
-     }
+     },
+     "finished": 5400
     }
    ],
    "mining": [
@@ -604,7 +661,16 @@
      "automation-science-pack",
      "logistic-science-pack",
      "chemical-science-pack"
-    ]
+    ],
+    "modules": {},
+    "module_slots": 20,
+    "avg_productivity": 0,
+    "units_per_min_max": 20,
+    "packs_per_min_max": {
+     "automation-science-pack": 20,
+     "logistic-science-pack": 20,
+     "chemical-science-pack": 20
+    }
    },
    "electric": [
     {
@@ -618,7 +684,12 @@
      },
      "output": {
       "steam-engine": 11000000.0
-     }
+     },
+     "demand": 11000000.0,
+     "max_production": 12600000.0,
+     "satisfaction": 1,
+     "peak_1h": 11400000.0,
+     "average_1h": 11000000.0
     }
    ],
    "logistics": [
@@ -628,6 +699,8 @@
      "logistic_idle": 35,
      "construction_total": 30,
      "construction_idle": 30,
+     "charging": 2,
+     "waiting_to_charge": 0,
      "contents": {
       "steel-plate": 760,
       "advanced-circuit": 260,
@@ -636,6 +709,184 @@
      }
     }
    ],
+   "tanks": [
+    {
+     "fluid": "petroleum-gas",
+     "tanks": 2,
+     "amount": 23000,
+     "capacity": 50000,
+     "systems": 1,
+     "system_amount": 23900,
+     "system_capacity": 52000
+    }
+   ],
+   "history": {
+    "note": "items made per minute, latest first. 5h = one point per 5 hours, and so on",
+    "items": {
+     "chemical-science-pack": {
+      "1h": [
+       8.8,
+       8.4,
+       8.0,
+       7.6,
+       7.2,
+       6.8,
+       6.3,
+       5.9,
+       5.5,
+       5.1
+      ],
+      "5h": [
+       8.0,
+       5.9,
+       3.9,
+       1.8,
+       0.0
+      ]
+     },
+     "engine-unit": {
+      "1h": [
+       8.8,
+       8.4,
+       8.0,
+       7.6,
+       7.2,
+       6.8,
+       6.3,
+       5.9,
+       5.5,
+       5.1
+      ],
+      "5h": [
+       8.0,
+       5.9,
+       3.9,
+       1.8,
+       0.0
+      ]
+     },
+     "iron-plate": {
+      "1h": [
+       390.9,
+       372.7,
+       354.5,
+       336.4,
+       318.2,
+       300.0,
+       281.8,
+       263.6,
+       245.5,
+       227.3
+      ],
+      "5h": [
+       354.5,
+       263.6,
+       172.7,
+       81.8,
+       0.0
+      ]
+     }
+    }
+   },
+   "built": {
+    "assembling-machine-2": {
+     "built": 27,
+     "removed": 3
+    },
+    "inserter": {
+     "built": 168,
+     "removed": 12
+    }
+   },
+   "combat": {
+    "small-biter": {
+     "killed": 275
+    },
+    "stone-wall": {
+     "lost": 6
+    }
+   },
+   "pollution_sources": {
+    "electric-mining-drill": {
+     "made": 90000,
+     "made_1h": 13000
+    },
+    "boiler": {
+     "made": 60000,
+     "made_1h": 9000
+    },
+    "tree-proxy": {
+     "absorbed": 40000,
+     "absorbed_1h": 3000
+    }
+   },
+   "patches": {
+    "count": 3,
+    "nearest": [
+     {
+      "resource": "iron-ore",
+      "amount": 1200000,
+      "tiles": 400,
+      "chunks": 2,
+      "mined_chunks": 2,
+      "x": 208,
+      "y": 16,
+      "distance": 137
+     },
+     {
+      "resource": "copper-ore",
+      "amount": 2500000,
+      "tiles": 600,
+      "chunks": 3,
+      "mined_chunks": 0,
+      "x": -240,
+      "y": 180,
+      "distance": 349
+     },
+     {
+      "resource": "crude-oil",
+      "amount": 1500000,
+      "tiles": 5,
+      "chunks": 1,
+      "mined_chunks": 0,
+      "x": 500,
+      "y": 400,
+      "distance": 500,
+      "yield_pct": 500
+     }
+    ]
+   },
+   "belts": {
+    "belts": 900,
+    "items": [
+     {
+      "item": "iron-plate",
+      "belt": "transport-belt",
+      "lanes": 300,
+      "full_lanes": 120,
+      "count": 900
+     },
+     {
+      "item": "engine-unit",
+      "belt": "transport-belt",
+      "lanes": 40,
+      "full_lanes": 0,
+      "count": 70
+     }
+    ]
+   },
+   "combinators": {
+    "count": 1,
+    "list": [
+     {
+      "type": "decider-combinator",
+      "x": 90,
+      "y": 70,
+      "does": "if steam < 2000 then signal-A = 1",
+      "description": "low steam"
+     }
+    ]
+   },
    "storage": [],
    "circuit_controlled": {
     "count": 1,

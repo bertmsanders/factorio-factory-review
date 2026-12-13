@@ -16,11 +16,13 @@
 --
 -- HOW IT IS ORGANISED
 --   1. Setup and helpers
---   2. Game and research
+--   2. Game, research, rocket launches and players
 --   3. One pass over each surface (planet or platform), in sections:
 --        pollution, evolution, platform, ship, crafting, mining, ore, defense,
---        other, nuclear, accumulators, electric, logistics, labs, storage,
---        circuit, requests, reserves, items, fluids
+--        combat, built, patches, buildings (damage, belts, frozen), other, tanks,
+--        nuclear, accumulators, electric, logistics, labs, storage, silos, trains,
+--        spoilage, circuit, combinators, requests, reserves,
+--        items (with quality and history), fluids
 --   4. Recipes nothing makes, and rocket capacities
 --   5. Write the file
 --
@@ -34,8 +36,7 @@
 -- KNOWN LIMITS
 --   - Safe reads hide fields that a game update removes: the value is just missing.
 --     After an update, check the fields against the API docs (see "fluids" below).
---   - A reactor between fuel cells has no neighbour bonus, so it reads 40 MW.
---   - Modules in labs, and the settings of combinators, are not recorded.
+--   - A belt lane that is full looks the same whether it moves or stands still.
 
 -- ============================================================================
 -- 1. Setup and helpers
@@ -90,6 +91,16 @@ local function inc(t, k, n)
   t[k] = (t[k] or 0) + (n or 1)
 end
 
+-- Rounds a number for the parts of the report that hold many. The game writes 49.9 as
+-- 49.89999999999999857891452847979962825775146484375, but a multiple of 1/16 stays short.
+local function short(x)
+  if x >= 1000 then
+    return math.floor(x + 0.5)
+  end
+  local n = x < 10 and 256 or 16
+  return math.floor(x * n + 0.5) / n
+end
+
 -- Status numbers to names, e.g. 1 -> "working".
 local ST = {}
 for k, v in pairs(defines.entity_status) do
@@ -102,6 +113,15 @@ if defines.space_platform_state then
   for k, v in pairs(defines.space_platform_state) do
     PS[v] = k
   end
+end
+
+-- And for trains and rocket silos.
+local TS, RS = {}, {}
+for k, v in pairs(defines.train_state or {}) do
+  TS[v] = k
+end
+for k, v in pairs(defines.rocket_silo_status or {}) do
+  RS[v] = k
 end
 
 -- Time windows for production statistics (one minute, ten minutes, one hour).
@@ -281,7 +301,8 @@ end
 --   cat   "input" = made, "output" = used (for power, "input" = consumed)
 --   cnt   true = total over the window, false = rate per tick
 --   useq  true = add up all qualities
-local function flow(st, n, cat, prec, cnt, useq)
+--   at    optional: one of the window's 300 samples, 1 = the latest
+local function flow(st, n, cat, prec, cnt, useq, at)
   if useq then
     local tot, any = 0, false
     for _, q in pairs(QUALS) do
@@ -290,6 +311,7 @@ local function flow(st, n, cat, prec, cnt, useq)
         category = cat,
         precision_index = prec,
         count = cnt,
+        sample_index = at,
       })
       if ok and v then
         tot = tot + v
@@ -300,7 +322,13 @@ local function flow(st, n, cat, prec, cnt, useq)
       return tot
     end
   end
-  local ok, v = call(st, "get_flow_count", {name = n, category = cat, precision_index = prec, count = cnt})
+  local ok, v = call(st, "get_flow_count", {
+    name = n,
+    category = cat,
+    precision_index = prec,
+    count = cnt,
+    sample_index = at,
+  })
   if ok and v then
     return v
   end
@@ -333,6 +361,91 @@ local function statsdump(st, useq)
   return out
 end
 
+-- Totals since the start of the game, and in the last hour, from any statistics.
+--   made, used   what to call the two sides, e.g. "built" and "removed"
+--   keep         optional: function(name, side) that says which ones to include
+local function tally(st, made, used, useq, keep)
+  local out = {}
+  for _, side in ipairs({{"input", st.input_counts, made}, {"output", st.output_counts, used}}) do
+    for n, c in pairs(side[2]) do
+      if c > 0 and (not keep or keep(n, side[1])) then
+        local g = out[n]
+        if not g then
+          g = {}
+          out[n] = g
+        end
+        g[side[3]] = short(c)
+        local h = flow(st, n, side[1], FP.one_hour, true, useq)
+        if h > 0 then
+          g[side[3] .. "_1h"] = short(h)
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Name of a signal, which can be nested one level deep.
+local function sig(x)
+  if type(x) ~= "table" then
+    return nil
+  end
+  local n = prop(x, "name")
+  if type(n) ~= "string" then
+    n = n and prop(n, "name")
+  end
+  return n
+end
+
+-- Production graphs. The game keeps 300 samples for each of these windows, so a report
+-- can show what happened before the first one. Each window becomes 10 points. The first
+-- number is the hours per point.
+local GRAPHS = {
+  {1, FP.ten_hours}, {5, FP.fifty_hours}, {25, FP.two_hundred_fifty_hours}, {100, FP.one_thousand_hours},
+}
+
+-- Items that get a graph, besides all science packs and the 10 most made.
+local GRAPHED = {}
+for _, n in pairs({
+  "iron-plate", "copper-plate", "steel-plate", "plastic-bar", "sulfur", "electronic-circuit",
+  "advanced-circuit", "processing-unit", "low-density-structure", "rocket-fuel", "battery",
+  "engine-unit", "electric-engine-unit", "flying-robot-frame", "uranium-fuel-cell",
+  "tungsten-plate", "tungsten-carbide", "holmium-plate", "supercapacitor", "superconductor",
+  "bioflux", "carbon-fiber", "lithium-plate", "quantum-processor",
+}) do
+  GRAPHED[n] = true
+end
+
+-- Can this item spoil? Remembers the answer, because it is asked for every belt.
+local CANSPOIL = {}
+local function spoils(n)
+  if CANSPOIL[n] == nil then
+    local ok, ticks = call(prop(prototypes.item, n), "get_spoil_ticks")
+    CANSPOIL[n] = ok and ticks > 0
+  end
+  return CANSPOIL[n]
+end
+
+-- Adds one stack of an item that can spoil to t. "where" is what holds it.
+local function addspoil(t, st, where)
+  local n, c = st.name, st.count
+  local g = t[n]
+  if not g then
+    g = {count = 0, pct_sum = 0, worst_pct = 0, over_90_pct = 0, where = {}}
+    t[n] = g
+  end
+  local pct = st.spoil_percent * 100
+  g.count = g.count + c
+  g.pct_sum = g.pct_sum + pct * c
+  g.worst_pct = math.max(g.worst_pct, pct)
+  if pct >= 90 then
+    g.over_90_pct = g.over_90_pct + c
+  end
+  local left = math.max(st.spoil_tick - game.tick, 0) / 3600
+  g.first_spoils_in_min = math.min(g.first_spoils_in_min or left, left)
+  inc(g.where, where, c)
+end
+
 -- ============================================================================
 -- 2. Game and research
 -- ============================================================================
@@ -357,8 +470,24 @@ try("research", function()
     r.current = cr.name
     r.progress = prop(force, "research_progress")
   end
+
+  -- What each one in the queue costs. Science packs still needed are
+  -- units x (1 - progress) x the number in "packs".
+  r.queue_cost = {}
   for _, t in pairs(prop(force, "research_queue") or {}) do
     table.insert(r.queue, t.name)
+    local packs = {}
+    for _, ing in pairs(prop(t, "research_unit_ingredients") or {}) do
+      packs[ing.name] = ing.amount
+    end
+    table.insert(r.queue_cost, {
+      name = t.name,
+      level = prop(t, "level"),
+      units = prop(t, "research_unit_count"),
+      unit_seconds = (prop(t, "research_unit_energy") or 0) / 60,
+      progress = t.name == r.current and r.progress or prop(t, "saved_progress") or 0,
+      packs = packs,
+    })
   end
   for _, k in pairs({
     "mining_drill_productivity_bonus", "laboratory_productivity_bonus",
@@ -426,6 +555,35 @@ try("research/tech", function()
   R.research.tech = T
 end)
 
+-- Rockets launched since the start, and what they carried.
+try("launches", function()
+  local items = {}
+  for n, c in pairs(prop(force, "items_launched") or {}) do
+    items[n] = c
+  end
+  R.launches = {rockets = prop(force, "rockets_launched"), items = items}
+end)
+
+-- What each player carries, by number instead of name. Read from the character, because
+-- a player who is looking at the map has no inventory of their own.
+try("players", function()
+  R.players = {}
+  for _, p in pairs(game.players) do
+    if p.force == force then
+      local T = {index = p.index}
+      local sf = prop(p, "physical_surface") or prop(p, "surface")
+      T.surface = sf and sf.name
+      local ok, inv = call(prop(p, "character") or p, "get_main_inventory")
+      if ok and inv then
+        T.slots = #inv
+        T.empty_slots = inv.count_empty_stacks()
+        T.inventory = contents(inv)
+      end
+      table.insert(R.players, T)
+    end
+  end
+end)
+
 -- ============================================================================
 -- 3. Surfaces
 -- ============================================================================
@@ -433,16 +591,16 @@ end)
 -- Every type of building that owned() is asked for.
 local TYPES = {
   ["accumulator"] = true, ["agricultural-tower"] = true, ["ammo-turret"] = true,
-  ["artillery-turret"] = true, ["assembling-machine"] = true,
+  ["arithmetic-combinator"] = true, ["artillery-turret"] = true, ["assembling-machine"] = true,
   ["asteroid-collector"] = true, ["beacon"] = true, ["boiler"] = true,
   ["burner-generator"] = true, ["cargo-landing-pad"] = true, ["container"] = true,
-  ["electric-pole"] = true, ["electric-turret"] = true, ["entity-ghost"] = true,
+  ["constant-combinator"] = true, ["decider-combinator"] = true, ["electric-pole"] = true, ["electric-turret"] = true, ["entity-ghost"] = true,
   ["fluid-turret"] = true, ["furnace"] = true, ["fusion-generator"] = true,
   ["fusion-reactor"] = true, ["generator"] = true, ["heat-pipe"] = true,
   ["inserter"] = true, ["lab"] = true, ["lightning-attractor"] = true,
   ["logistic-container"] = true, ["mining-drill"] = true, ["offshore-pump"] = true,
   ["pump"] = true, ["radar"] = true, ["reactor"] = true, ["roboport"] = true,
-  ["rocket-silo"] = true, ["solar-panel"] = true, ["space-platform-hub"] = true,
+  ["rocket-silo"] = true, ["selector-combinator"] = true, ["solar-panel"] = true, ["space-platform-hub"] = true,
   ["storage-tank"] = true, ["thruster"] = true,
 }
 
@@ -453,6 +611,14 @@ for _, s in pairs(game.surfaces) do
     table.insert(R.surfaces, S)
     local pl = prop(s, "planet")
     S.planet = pl and pl.name
+
+    -- Filled by one section and used by a later one: the chunks the drills mine, and the
+    -- items that can spoil.
+    local MINED, SPOIL = {}, {}
+
+    -- On Aquilo, buildings freeze without heat.
+    local plp = pl and prop(pl, "prototype")
+    local COLD = plp and prop(plp, "entities_require_heating") or false
 
     -- Searching a whole surface is slow whatever it looks for, so do it once for all the
     -- types the sections below need. owned(types) then picks from that, in the same order.
@@ -517,6 +683,11 @@ for _, s in pairs(game.surfaces) do
         P.location = loc and loc.name
         local con = prop(pf, "space_connection")
         P.connection = con and con.name
+        local last = prop(pf, "last_visited_space_location")
+        P.last_location = last and last.name
+        P.completed_trips = prop(pf, "completed_trips")
+        P.damaged_tiles = #(prop(pf, "damaged_tiles") or {})
+        P.items_thrown_out = #(prop(pf, "ejected_items") or {})
         local sch = prop(pf, "schedule")
         if sch and sch.records then
           P.schedule = {}
@@ -635,6 +806,7 @@ for _, s in pairs(game.surfaces) do
             prod_sum = 0,
             eff_sum = 0,
             beacon_sum = 0,
+            finished = 0,
             modules = {},
             recipe_quality = {},
             missing = {},
@@ -644,6 +816,10 @@ for _, s in pairs(game.surfaces) do
         g.count = g.count + 1
         local sn = stat(e)
         inc(g.status, sn)
+
+        -- Crafts these machines have ever finished, with the extra ones from productivity. Two
+        -- reports together give their real use.
+        g.finished = g.finished + (prop(e, "products_finished") or 0)
 
         -- For a starved machine, note what it lacks and where one example is.
         -- RP remembers recipes already looked up.
@@ -805,6 +981,7 @@ for _, s in pairs(game.surfaces) do
           -- count all the ore it can reach.
           if not seen[k] then
             seen[k] = true
+            MINED[rn .. "|" .. chunkkey(res.position)] = true
             O.tiles = O.tiles + 1
             O.amount = O.amount + res.amount
           end
@@ -932,24 +1109,200 @@ for _, s in pairs(game.surfaces) do
       end
     end)
 
-    -- [defense, damage] looks at every building the player owns, belts and pipes too, so
-    -- it works in batches. The mod can then spread them over several ticks.
-    try(s.name .. "/damage", function()
-      local D, HS = S.defense, {}
-      local list = s.find_entities_filtered{force = force}
-      for first = 1, #list, 2000 do
-        try(s.name .. "/damage", function()
-          for i = first, math.min(first + 1999, #list) do
+    -- [combat] enemies killed and buildings lost, and where the pollution comes from.
+    try(s.name .. "/combat", function()
+      local enemy = {
+        ["unit"] = true, ["unit-spawner"] = true, ["turret"] = true, ["spider-unit"] = true,
+        ["segmented-unit"] = true, ["segment"] = true, ["asteroid"] = true,
+      }
+      S.combat = tally(force.get_kill_count_statistics(s), "killed", "lost", true, function(n, side)
+        -- The game also counts trees, rocks and the player's own buildings as kills.
+        if side == "output" then
+          return true
+        end
+        local p = prop(prototypes.entity, n)
+        return p and enemy[p.type]
+      end)
+      if S.planet then
+        S.pollution_sources = tally(game.get_pollution_statistics(s), "made", "absorbed", false)
+      end
+    end)
+
+    -- [built] buildings placed and removed, by the player and by robots.
+    try(s.name .. "/built", function()
+      S.built = tally(force.get_entity_build_count_statistics(s), "built", "removed", true)
+    end)
+
+    -- [patches] every ore patch on the part of the map the player has seen. This is the
+    -- slowest section, because a map has tens of thousands of ore tiles. So it works in
+    -- batches, like "buildings" below.
+    try(s.name .. "/patches", function()
+      if not S.planet then
+        return
+      end
+      local list, cells = s.find_entities_filtered{type = "resource"}, {}
+      for first = 1, #list, 4000 do
+        try(s.name .. "/patches", function()
+          for i = first, math.min(first + 3999, #list) do
             local e = list[i]
-            local ok, hr = call(e, "get_health_ratio")
-            if ok and hr and hr < 1 then
-              inc(D.damaged, e.name)
-              inc(HS, chunkkey(e.position))
+            if e.valid then
+              local p, n = e.position, e.name
+              local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
+              local k = n .. "|" .. cx .. "," .. cy
+              local c = cells[k]
+              if c == nil then
+                c = force.is_chunk_charted(s, {cx, cy})
+                  and {resource = n, cx = cx, cy = cy, amount = 0, tiles = 0, x = 0, y = 0, mined = MINED[k]}
+                cells[k] = c
+              end
+              if c then
+                c.amount = c.amount + e.amount
+                c.tiles = c.tiles + 1
+                c.x = c.x + p.x
+                c.y = c.y + p.y
+              end
             end
           end
         end)
       end
-      try(s.name .. "/damage", function() D.damaged_hotspots = top(HS, 10) end)
+
+      -- Chunks with the same ore that touch, also diagonally, are one patch.
+      try(s.name .. "/patches", function()
+        local all, near = {}, {}
+        local mid = S.defense and S.defense.base_center or {x = 0, y = 0}
+        for _, c in pairs(cells) do
+          if c and not c.seen then
+            c.seen = true
+            local g = {resource = c.resource, amount = 0, tiles = 0, chunks = 0, mined_chunks = 0}
+            local x, y, todo = 0, 0, {c}
+            while #todo > 0 do
+              local o = table.remove(todo)
+              g.amount = g.amount + o.amount
+              g.tiles = g.tiles + o.tiles
+              g.chunks = g.chunks + 1
+              g.mined_chunks = g.mined_chunks + (o.mined and 1 or 0)
+              x = x + o.x
+              y = y + o.y
+              for dx = -1, 1 do
+                for dy = -1, 1 do
+                  local nb = cells[o.resource .. "|" .. (o.cx + dx) .. "," .. (o.cy + dy)]
+                  if nb and not nb.seen then
+                    nb.seen = true
+                    table.insert(todo, nb)
+                  end
+                end
+              end
+            end
+            g.x = math.floor(x / g.tiles)
+            g.y = math.floor(y / g.tiles)
+            g.distance = math.floor(math.sqrt((g.x - mid.x) ^ 2 + (g.y - mid.y) ^ 2))
+
+            -- Oil never runs out, so its amount means little. Report the total yield.
+            local rp = prop(prototypes.entity, g.resource)
+            local normal = rp and prop(rp, "infinite_resource") and prop(rp, "normal_resource_amount")
+            if normal and normal > 0 then
+              g.yield_pct = math.floor(g.amount / normal * 100)
+            end
+            table.insert(all, g)
+          end
+        end
+
+        -- Nearest to the base first, at most 150.
+        table.sort(all, function(p, q) return p.distance < q.distance end)
+        for i = 1, math.min(150, #all) do
+          near[i] = all[i]
+        end
+        S.patches = {count = #all, nearest = near}
+      end)
+    end)
+
+    -- [buildings] looks at every building the player owns, belts and pipes too, so it works
+    -- in batches. The mod can then spread them over several ticks. It fills in:
+    --   defense   what is damaged
+    --   belts     what is on the belts, by item and type of belt
+    --   heating   what is frozen, on planets where that happens
+    try(s.name .. "/buildings", function()
+      local D, HS, FZ = S.defense, {}, {}
+      local B = {belts = 0, items = {}}
+      local H = {frozen = 0, by_name = {}}
+      local list = s.find_entities_filtered{force = force}
+
+      -- One tile of one lane of a belt has room for 4 items, or 4 stacks of them.
+      local function belt(e)
+        B.belts = B.belts + 1
+        for lane = 1, 2 do
+          local line = e.get_transport_line(lane)
+          local n = #line
+          for _, it in pairs(n > 0 and line.get_contents() or {}) do
+            local key = it.name .. "|" .. e.name
+            local g = B.items[key]
+            if not g then
+              g = {item = it.name, belt = e.name, lanes = 0, full_lanes = 0, count = 0}
+              B.items[key] = g
+            end
+            g.lanes = g.lanes + 1
+            g.full_lanes = g.full_lanes + (n >= 4 and 1 or 0)
+            g.count = g.count + it.count
+            if spoils(it.name) then
+              for _, d in pairs(line.get_detailed_contents()) do
+                if d.stack.name == it.name then
+                  addspoil(SPOIL, d.stack, "belt")
+                end
+              end
+            end
+          end
+        end
+      end
+
+      for first = 1, #list, 1500 do
+        try(s.name .. "/buildings", function()
+          for i = first, math.min(first + 1499, #list) do
+            local e = list[i]
+            if e.valid then
+              local ok, hr = call(e, "get_health_ratio")
+              if ok and hr and hr < 1 then
+                inc(D.damaged, e.name)
+                inc(HS, chunkkey(e.position))
+              end
+              if COLD and prop(e, "frozen") then
+                H.frozen = H.frozen + 1
+                inc(H.by_name, e.name)
+                inc(FZ, chunkkey(e.position))
+              end
+              if e.type == "transport-belt" then
+                belt(e)
+              end
+            end
+          end
+        end)
+      end
+      try(s.name .. "/buildings", function()
+        D.damaged_hotspots = top(HS, 10)
+        if B.belts > 0 then
+          S.belts = {belts = B.belts, items = {}}
+          for _, g in pairs(B.items) do
+            table.insert(S.belts.items, g)
+          end
+          table.sort(S.belts.items, function(p, q) return p.count > q.count end)
+        end
+        if COLD then
+          H.hotspots = top(FZ, 10)
+
+          -- A heat pipe warms what is beside it from 30 degrees.
+          local g = {count = 0, under_30 = 0}
+          for _, e in pairs(owned("heat-pipe")) do
+            local temp = prop(e, "temperature") or 0
+            g.count = g.count + 1
+            g.min_temp = math.min(g.min_temp or temp, temp)
+            g.max_temp = math.max(g.max_temp or temp, temp)
+            if temp < 30 then
+              g.under_30 = g.under_30 + 1
+            end
+          end
+          H.heat_pipes = g
+          S.heating = H
+        end
+      end)
     end)
 
     -- [other] count and status of everything else worth watching.
@@ -975,6 +1328,46 @@ for _, s in pairs(game.surfaces) do
       S.other = {}
       for _, g in pairs(O) do
         table.insert(S.other, g)
+      end
+    end)
+
+    -- [tanks] fluid in storage tanks. A system is everything joined by pipes, so it holds
+    -- a little more than its tanks.
+    try(s.name .. "/tanks", function()
+      local T, seen = {}, {}
+      for _, e in pairs(owned("storage-tank")) do
+        local fl = fluids(e)
+        if fl then
+          local n, a = next(fl)
+          n = n or "(empty)"
+          local g = T[n]
+          if not g then
+            g = {fluid = n, tanks = 0, amount = 0, capacity = 0, systems = 0, system_amount = 0, system_capacity = 0}
+            T[n] = g
+          end
+          local okc, c = call(e, "get_fluid_capacity", 1)
+          g.tanks = g.tanks + 1
+          g.amount = g.amount + (a or 0)
+          g.capacity = g.capacity + (okc and c or 0)
+          local oki, id = call(e, "get_fluid_segment_id", 1)
+          if oki and id and not seen[id] then
+            seen[id] = true
+            local okf, f = call(e, "get_fluid_segment_fluid", 1)
+            local oks, sc = call(e, "get_fluid_segment_capacity", 1)
+            g.systems = g.systems + 1
+            g.system_amount = g.system_amount + (okf and f and f.amount or 0)
+            g.system_capacity = g.system_capacity + (oks and sc or 0)
+          end
+        end
+      end
+      if next(T) then
+        S.tanks = {}
+        for _, g in pairs(T) do
+          for _, k in pairs({"amount", "capacity", "system_amount", "system_capacity"}) do
+            g[k] = short(g[k])
+          end
+          table.insert(S.tanks, g)
+        end
       end
     end)
 
@@ -1005,8 +1398,9 @@ for _, s in pairs(game.surfaces) do
       local N = {
         reactors = {},
         heat_mw = 0,
+        heat_mw_full = 0,
         temperature_unit = "C",
-        heat_mw_note = "reactor heat = max energy usage x (1 + neighbour_bonus)",
+        heat_mw_note = "max energy usage x (1 + neighbour bonus). heat_mw uses the bonus right now, which is low between fuel cells; heat_mw_full is with every reactor burning",
       }
       for _, e in pairs(rs) do
         local b = prop(e, "neighbour_bonus") or 0
@@ -1024,6 +1418,21 @@ for _, s in pairs(game.surfaces) do
         if mu then
           r.heat_mw = mu * 60 * (1 + b) / 1e6
           N.heat_mw = N.heat_mw + r.heat_mw
+
+          -- The bonus only counts neighbours that are burning, so count the neighbours too.
+          -- A neighbour has several connections; "first" marks the one that counts.
+          local near = {}
+          r.neighbours = 0
+          for _, c in pairs(prop(e, "neighbour_connectable_connections") or {}) do
+            local o = c.first and c.target
+            if o and not near[o.unit_number] then
+              near[o.unit_number] = true
+              r.neighbours = r.neighbours + 1
+            end
+          end
+          local each = prop(e.prototype, "neighbour_bonus") or 1
+          r.heat_mw_full = mu * 60 * (1 + math.max(b, r.neighbours * each)) / 1e6
+          N.heat_mw_full = N.heat_mw_full + r.heat_mw_full
         end
 
         -- Fuel waiting, spent cells, and what is left of the cell now burning.
@@ -1127,7 +1536,7 @@ for _, s in pairs(game.surfaces) do
 
       -- The plant can deliver no more than its smallest stage.
       local lim
-      for _, v in pairs({N.heat_mw, N.heat_exchangers and N.heat_exchangers.max_mw or 0, tmw}) do
+      for _, v in pairs({N.heat_mw_full, N.heat_exchangers and N.heat_exchangers.max_mw or 0, tmw}) do
         if v > 0 then
           lim = math.min(lim or v, v)
         end
@@ -1180,6 +1589,38 @@ for _, s in pairs(game.surfaces) do
         end
         if N.input_total > 0 or N.output_total > 0 then
           table.insert(S.electric, N)
+
+          -- Right now: what could be made, what is asked for, and whether everyone gets it
+          -- (1 = yes). A power switch that is on joins networks, and these figures are for all
+          -- the joined ones together.
+          local part = prop(p, "electric_network")
+          local net = part and prop(part, "parent_network")
+          local now = net and prop(net, "flow_last_tick")
+          if now then
+            N.max_production = now.maximum_production * 60
+            N.demand = now.maximum_consumption * 60
+            N.satisfaction = now.consumption_satisfaction
+          end
+
+          -- The highest and the average use in the last hour, from 12-second averages. In its
+          -- own step, because it takes 300 readings for each type of building.
+          try(s.name .. "/electric", function()
+            if not p.valid then
+              return
+            end
+            local sum, peak, all = {}, 0, 0
+            for n in pairs(N.input) do
+              for i = 1, 300 do
+                sum[i] = (sum[i] or 0) + flow(st, n, "input", FP.one_hour, false, false, i)
+              end
+            end
+            for _, v in ipairs(sum) do
+              peak = math.max(peak, v)
+              all = all + v
+            end
+            N.peak_1h = peak * 60
+            N.average_1h = all / math.max(#sum, 1) * 60
+          end)
         end
       end
     end)
@@ -1195,7 +1636,20 @@ for _, s in pairs(game.surfaces) do
           construction_total = n.all_construction_robots,
           construction_idle = n.available_construction_robots,
           roboports = #n.cells,
+          charging = 0,
+          waiting_to_charge = 0,
         }
+
+        -- A queue of robots at a roboport means there are too few roboports there.
+        for _, c in pairs(n.cells) do
+          local w = prop(c, "to_charge_robot_count") or 0
+          T.charging = T.charging + (prop(c, "charging_robot_count") or 0)
+          T.waiting_to_charge = T.waiting_to_charge + w
+          if w > 0 and w > (T.longest_queue and T.longest_queue.waiting or 0) then
+            local p = c.owner.position
+            T.longest_queue = {waiting = w, x = math.floor(p.x), y = math.floor(p.y)}
+          end
+        end
         local okc, c = call(n, "get_contents")
         if okc and c then
           T.contents = {}
@@ -1207,11 +1661,13 @@ for _, s in pairs(game.surfaces) do
       end
     end)
 
-    -- [labs] status, and which of the current research's packs each lab is out of.
+    -- [labs] status, modules, the most they could use, and which of the current
+    -- research's packs each lab is out of.
     try(s.name .. "/labs", function()
       local cr = prop(force, "current_research")
       local ings = cr and prop(cr, "research_unit_ingredients")
-      local L = {count = 0, status = {}, missing = {}}
+      local L = {count = 0, status = {}, missing = {}, modules = {}, module_slots = 0}
+      local speed, drain, prod = 0, 0, 0
       if ings then
         L.research_needs = {}
         for _, ing in pairs(ings) do
@@ -1221,6 +1677,17 @@ for _, s in pairs(game.surfaces) do
       for _, e in pairs(owned("lab")) do
         L.count = L.count + 1
         inc(L.status, stat(e))
+        addmods(L.modules, e)
+        local okm, mi = call(e, "get_module_inventory")
+        L.module_slots = L.module_slots + (okm and mi and #mi or 0)
+
+        -- Research speed, and how much of a pack a lab uses up: a biolab needs half.
+        local ep = prop(e, "prototype")
+        local okr, base = call(ep, "get_researching_speed", prop(e, "quality"))
+        local sp = (okr and base or 1) * (1 + (prop(e, "speed_bonus") or 0))
+        speed = speed + sp
+        drain = drain + sp * (ep and prop(ep, "science_pack_drain_rate_percent") or 100) / 100
+        prod = prod + (prop(e, "productivity_bonus") or 0)
         if ings then
           local ok, inv = call(e, "get_inventory", INV.lab_input)
           local have = contents(ok and inv or nil)
@@ -1232,6 +1699,17 @@ for _, s in pairs(game.surfaces) do
         end
       end
       if L.count > 0 then
+        L.avg_productivity = prod / L.count
+
+        -- Units and packs per minute if every lab worked all the time.
+        local secs = cr and (prop(cr, "research_unit_energy") or 0) / 60 or 0
+        if secs > 0 then
+          L.units_per_min_max = speed / secs * 60
+          L.packs_per_min_max = {}
+          for _, ing in pairs(ings or {}) do
+            L.packs_per_min_max[ing.name] = drain / secs * 60 * ing.amount
+          end
+        end
         S.labs = L
       end
     end)
@@ -1255,20 +1733,138 @@ for _, s in pairs(game.surfaces) do
       end
     end)
 
-    -- [circuit] machines and inserters switched on or off by a condition.
-    try(s.name .. "/circuit", function()
-      -- Name of a signal, which can be nested one level deep.
-      local function sig(x)
-        if type(x) ~= "table" then
-          return nil
+    -- [silos] how far each rocket silo is.
+    try(s.name .. "/silos", function()
+      local list = owned("rocket-silo")
+      if #list > 0 then
+        S.silos = {}
+        for _, e in pairs(list) do
+          local v = prop(e, "rocket_silo_status")
+          table.insert(S.silos, {
+            x = math.floor(e.position.x),
+            y = math.floor(e.position.y),
+            status = RS[v] or tostring(v),
+            parts = prop(e, "rocket_parts"),
+          })
         end
-        local n = prop(x, "name")
-        if type(n) ~= "string" then
-          n = n and prop(n, "name")
+      end
+    end)
+
+    -- [trains] every train (at most 150) and the stops, grouped by name.
+    try(s.name .. "/trains", function()
+      local trains = game.train_manager.get_trains{force = force, surface = s}
+      local stops = game.train_manager.get_train_stops{force = force, surface = s}
+      if #trains == 0 and #stops == 0 then
+        return
+      end
+      local T = {count = #trains, states = {}, out_of_fuel = 0, trains = {}, stops = {}}
+      for _, tr in pairs(trains) do
+        local state = TS[tr.state] or tostring(tr.state)
+        inc(T.states, state)
+        local g = {id = tr.id, state = state, group = tr.group, cargo = {}, fuel = {}, locomotives = 0}
+        for _, side in pairs(tr.locomotives) do
+          for _, e in pairs(side) do
+            g.locomotives = g.locomotives + 1
+            local okf, inv = call(e, "get_fuel_inventory")
+            local fuel = contents(okf and inv or nil)
+            for n, c in pairs(fuel) do
+              inc(g.fuel, n, c)
+            end
+
+            -- What is burning now still counts as fuel.
+            local bu = prop(e, "burner")
+            if not next(fuel) and (bu and prop(bu, "remaining_burning_fuel") or 0) <= 0 then
+              T.out_of_fuel = T.out_of_fuel + 1
+            end
+          end
         end
-        return n
+        g.cargo_wagons = #tr.cargo_wagons
+        g.fluid_wagons = #tr.fluid_wagons
+        for _, it in pairs(tr.get_contents()) do
+          inc(g.cargo, it.name, it.count)
+        end
+        for n, a in pairs(tr.get_fluid_contents()) do
+          inc(g.cargo, n, a)
+        end
+        local p = tr.carriages[1].position
+        g.x = math.floor(p.x)
+        g.y = math.floor(p.y)
+        local stop = prop(tr, "station") or prop(tr, "path_end_stop")
+        g.stop = stop and stop.backer_name
+        g.route = {}
+        local sch = prop(tr, "schedule")
+        for _, rec in pairs(sch and sch.records or {}) do
+          table.insert(g.route, prop(rec, "station") or "(a place on the rails)")
+        end
+        if #T.trains < 150 then
+          table.insert(T.trains, g)
+        end
       end
 
+      -- "trains" counts the ones at the stop or on their way to it.
+      local by = {}
+      for _, e in pairs(stops) do
+        local n = e.backer_name
+        local g = by[n]
+        if not g then
+          g = {name = n, stops = 0, trains = 0, status = {}}
+          by[n] = g
+          table.insert(T.stops, g)
+        end
+        g.stops = g.stops + 1
+        g.trains = g.trains + (prop(e, "trains_count") or 0)
+        inc(g.status, stat(e))
+
+        -- With no limit set, the game gives the largest number there is.
+        local lim = prop(e, "trains_limit")
+        if lim and lim < 1000000 then
+          g.limit = (g.limit or 0) + lim
+        end
+      end
+      S.trains = T
+    end)
+
+    -- [spoilage] items that go bad, such as most of what Gleba makes, in chests, machines,
+    -- labs and hubs. The ones on belts come from "buildings" above.
+    try(s.name .. "/spoilage", function()
+      local craft = {INV_IN, INV.crafter_output or INV.assembling_machine_output}
+      for ty, ids in pairs({
+        ["assembling-machine"] = craft, ["furnace"] = craft, ["lab"] = {INV.lab_input},
+        ["container"] = {INV.chest}, ["logistic-container"] = {INV.chest},
+        ["cargo-landing-pad"] = {INV.cargo_landing_pad_main}, ["space-platform-hub"] = {INV.hub_main},
+        ["agricultural-tower"] = {INV.agricultural_tower_input, INV.agricultural_tower_output},
+      }) do
+        for _, e in pairs(owned(ty)) do
+          for _, id in pairs(ids) do
+            local ok, inv = call(e, "get_inventory", id)
+            local any = false
+            for n in pairs(contents(ok and inv or nil)) do
+              any = any or spoils(n)
+            end
+
+            -- Look at the single stacks only where something can spoil.
+            for i = 1, any and #inv or 0 do
+              local st = inv[i]
+              if st.valid_for_read and spoils(st.name) then
+                addspoil(SPOIL, st, ty)
+              end
+            end
+          end
+        end
+      end
+      if next(SPOIL) then
+        for _, g in pairs(SPOIL) do
+          g.avg_pct = short(g.pct_sum / g.count)
+          g.worst_pct = short(g.worst_pct)
+          g.first_spoils_in_min = short(g.first_spoils_in_min)
+          g.pct_sum = nil
+        end
+        S.spoilage = SPOIL
+      end
+    end)
+
+    -- [circuit] machines and inserters switched on or off by a condition.
+    try(s.name .. "/circuit", function()
       -- A condition as text, e.g. "iron-plate < 1000".
       local function cstr(c)
         if type(c) ~= "table" then
@@ -1457,6 +2053,100 @@ for _, s in pairs(game.surfaces) do
       end
     end)
 
+    -- [combinators] what each one does, as text. At most 200.
+    try(s.name .. "/combinators", function()
+      -- A signal, with its quality if that is set, and the wire if only one is read.
+      local function name(x, wires)
+        local n = sig(x)
+        if not n then
+          return nil
+        end
+        local q = prop(x, "quality")
+        if q and qstr(q) ~= "normal" then
+          n = n .. "@" .. qstr(q)
+        end
+        if wires and wires.red ~= wires.green then
+          n = n .. (wires.red and " (red)" or " (green)")
+        end
+        return n
+      end
+      local function outputs(list)
+        local o = {}
+        for _, x in pairs(list or {}) do
+          if x.copy_count_from_input == false then
+            table.insert(o, (name(x.signal) or "?") .. " = " .. (x.constant or 1))
+          else
+            table.insert(o, (name(x.signal, x.networks) or "?") .. " = its input")
+          end
+        end
+        return table.concat(o, ", ")
+      end
+      local kinds = {}
+      kinds["decider-combinator"] = function(cb)
+        local p, o = cb.parameters, "if "
+        for i, c in ipairs(p.conditions or {}) do
+          if i > 1 then
+            o = o .. (c.compare_type == "and" and " AND " or " OR ")
+          end
+          o = o .. (name(c.first_signal, c.first_signal_networks) or "?") .. " " .. (c.comparator or "<") .. " "
+            .. (name(c.second_signal, c.second_signal_networks) or tostring(c.constant or 0))
+        end
+        local other = outputs(p.else_outputs)
+        return o .. " then " .. outputs(p.outputs) .. (other ~= "" and " else " .. other or "")
+      end
+      kinds["arithmetic-combinator"] = function(cb)
+        local p = cb.parameters
+        return (name(p.first_signal, p.first_signal_networks) or tostring(p.first_constant or 0))
+          .. " " .. (p.operation or "*") .. " "
+          .. (name(p.second_signal, p.second_signal_networks) or tostring(p.second_constant or 0))
+          .. " = " .. (name(p.output_signal) or "nothing")
+      end
+      kinds["selector-combinator"] = function(cb)
+        local o, p = {}, cb.parameters
+        for k, v in pairs(p) do
+          if k ~= "operation" then
+            table.insert(o, k .. " = " .. (type(v) == "table" and (name(v) or "(set)") or tostring(v)))
+          end
+        end
+        table.sort(o)
+        return (p.operation or "select") .. (#o > 0 and ": " .. table.concat(o, ", ") or "")
+      end
+      kinds["constant-combinator"] = function(cb)
+        local o = {}
+        for _, sec in pairs(cb.sections) do
+          for _, f in pairs(sec.active and sec.filters or {}) do
+            -- An empty slot has no value.
+            if f.value then
+              table.insert(o, (name(f.value) or tostring(f.value)) .. " = " .. (f.min or 0) * (prop(sec, "multiplier") or 1))
+            end
+          end
+        end
+        return (cb.enabled and "" or "off: ") .. table.concat(o, ", ")
+      end
+      local out, n = {}, 0
+      for ty, describe in pairs(kinds) do
+        for _, e in pairs(owned(ty)) do
+          n = n + 1
+
+          -- One that was never set up has no settings to read.
+          local cb = e.get_control_behavior()
+          local text = cb and describe(cb) or "(not set up)"
+          if n <= 200 then
+            table.insert(out, {
+              type = ty,
+              x = math.floor(e.position.x),
+              y = math.floor(e.position.y),
+              does = text,
+              description = prop(e, "combinator_description"),
+            })
+          end
+        end
+      end
+      if n > 0 then
+        S.combinators = {count = n, list = out}
+      end
+    end)
+
     -- [requests] requester and buffer chests holding less than they ask for.
     try(s.name .. "/requests", function()
       local okl, list = pcall(owned, "logistic-container")
@@ -1487,17 +2177,25 @@ for _, s in pairs(game.surfaces) do
             local ok, inv = call(e, "get_inventory", INV.chest)
             local have = contents(ok and inv or nil)
             local net = prop(e, "logistic_network")
+
+            -- What robots are already bringing.
+            local coming, member = {}, defines.logistic_member_index.logistic_container
+            local okp, point = call(e, "get_logistic_point", member)
+            for _, it in pairs(okp and point and prop(point, "targeted_items_deliver") or {}) do
+              inc(coming, it.name, it.count)
+            end
             local nid = net and prop(net, "network_id") or 0
             for it, w in pairs(want) do
               local h = have[it] or 0
               if h < w then
                 local g = need[it]
                 if not g then
-                  g = {item = it, chests_short = 0, short = 0}
+                  g = {item = it, chests_short = 0, short = 0, on_the_way = 0}
                   need[it] = g
                 end
                 g.chests_short = g.chests_short + 1
                 g.short = g.short + (w - h)
+                g.on_the_way = g.on_the_way + math.min(coming[it] or 0, w - h)
                 if net then
                   -- Stock in the chest's own robot network, looked up once per item. Zero stock means
                   -- a real shortage; otherwise robots are probably on their way.
@@ -1533,7 +2231,7 @@ for _, s in pairs(game.surfaces) do
         S.unmet_requests = {
           requester_chests = nreq,
           items = o,
-          note = "request minimum minus chest contents; items already in flight count as short, so small shortfalls are normal",
+          note = "short = request minimum minus chest contents; on_the_way = the part of it that robots are already bringing",
         }
       end
     end)
@@ -1580,7 +2278,81 @@ for _, s in pairs(game.surfaces) do
 
     -- [items and fluids] made and used per minute. Fluids have no quality.
     try(s.name .. "/items", function()
-      S.items = statsdump(force.get_item_production_statistics(s), true)
+      local st = force.get_item_production_statistics(s)
+      S.items = statsdump(st, true)
+
+      -- [quality] items made and used above normal quality, in total and in the last hour.
+      try(s.name .. "/quality", function()
+        local Q = {}
+        for _, side in ipairs({{"input", "made"}, {"output", "used"}}) do
+          for q, names in pairs(st[side[1] .. "_quality_counts"]) do
+            for n, c in pairs(q ~= "normal" and names or {}) do
+              if c > 0 then
+                local key = n .. "@" .. q
+                Q[key] = Q[key] or {item = n, quality = q, made = 0, used = 0, made_1h = 0, used_1h = 0}
+                Q[key][side[2]] = c
+                Q[key][side[2] .. "_1h"] = short(flow(st, {name = n, quality = q}, side[1], FP.one_hour, true))
+              end
+            end
+          end
+        end
+        if next(Q) then
+          S.quality = {}
+          for _, g in pairs(Q) do
+            table.insert(S.quality, g)
+          end
+        end
+      end)
+
+      -- [history] made per minute over time, for the main items. One item per step, because
+      -- each takes 300 readings per window.
+      try(s.name .. "/history", function()
+        local names, most = {}, {}
+        for n, c in pairs(st.input_counts) do
+          if GRAPHED[n] or n:find("science%-pack$") then
+            names[n] = true
+          else
+            table.insert(most, {n, c})
+          end
+        end
+        table.sort(most, function(p, q) return p[2] > q[2] end)
+        for i = 1, math.min(10, #most) do
+          names[most[i][1]] = true
+        end
+        if not next(names) then
+          return
+        end
+        local hours = game.tick / 216000
+        S.history = {note = "items made per minute, latest first. 5h = one point per 5 hours, and so on", items = {}}
+        for n in pairs(names) do
+          try(s.name .. "/history", function()
+            -- Only look at the qualities it was made in.
+            local quals, G = {}, {}
+            for q, made in pairs(st.input_quality_counts) do
+              if (made[n] or 0) > 0 then
+                table.insert(quals, q)
+              end
+            end
+            for i, w in ipairs(GRAPHS) do
+              -- A longer window says nothing new until the shorter one is full.
+              if i == 1 or hours > GRAPHS[i - 1][1] * 10 then
+                local line = {}
+                for pt = 1, math.min(10, math.ceil(hours / w[1])) do
+                  local sum = 0
+                  for at = pt * 30 - 29, pt * 30 do
+                    for _, q in pairs(quals) do
+                      sum = sum + flow(st, {name = n, quality = q}, "input", w[2], false, false, at)
+                    end
+                  end
+                  line[pt] = short(sum / 30)
+                end
+                G[w[1] .. "h"] = line
+              end
+            end
+            S.history.items[n] = G
+          end)
+        end
+      end)
     end)
 
     try(s.name .. "/fluids", function()

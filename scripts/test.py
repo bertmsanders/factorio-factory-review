@@ -59,7 +59,47 @@ def run(lua, script, *extra):
     nauvis = surfaces["nauvis"]
     # Two plastic plants: one short of gas, one with plenty of gas but no coal.
     plastic = next(c["missing"] for c in nauvis["crafting"] if c["recipe"] == "plastic-bar")
+    aquilo, platform = surfaces["aquilo"], surfaces["platform-1"]
+    unmet = {u["item"]: (u["short"], u["on_the_way"]) for u in nauvis["unmet_requests"]["items"]}
+    patches = nauvis["patches"]["nearest"]
     checks = {
+        "crafts finished": (next(c["finished"] for c in nauvis["crafting"] if c["recipe"] == "iron-gear-wheel"), 1000),
+        "history": (nauvis["history"]["items"]["iron-plate"], {"1h": [900, 450, 450, 450, 450]}),
+        "quality": (nauvis["quality"], [{"item": "speed-module", "quality": "rare", "made": 4, "used": 0, "made_1h": 4, "used_1h": 0}]),
+        "tanks": (next(x for x in nauvis["tanks"] if x["fluid"] == "water"),
+                  {"fluid": "water", "tanks": 2, "amount": 400, "capacity": 50000, "systems": 1, "system_amount": 450, "system_capacity": 50200}),
+        # One lab at speed 2.5, and one at 5 that needs half of each pack. A unit takes a minute.
+        "labs": ([nauvis["labs"][k] for k in ("module_slots", "modules", "units_per_min_max", "avg_productivity")], [6, {"productivity-module@normal": 2}, 7.5, 0.1]),
+        "packs labs could use": (nauvis["labs"]["packs_per_min_max"]["space-science-pack"], 5),
+        "research queue": ([(q["name"], q["units"], q["unit_seconds"], q["progress"]) for q in report["research"]["queue_cost"]],
+                           [("mining-productivity-3", 1000, 60, 0.42), ("rocket-fuel-productivity", 500, 30, 0.25)]),
+        "power": ([round(nauvis["electric"][0][k]) for k in ("max_production", "demand", "peak_1h", "average_1h")], [240000000, 120000000, 480000000, 264000000]),
+        "power satisfaction": (nauvis["electric"][0]["satisfaction"], 0.75),
+        "reactors": ([(r["neighbours"], round(r["heat_mw"]), round(r["heat_mw_full"])) for r in nauvis["nuclear"]["reactors"]], [(1, 40, 80), (0, 80, 80)]),
+        "requests on the way": (unmet, {"low-density-structure": (36, 10), "processing-unit": (40, 40)}),
+        "robots waiting": ([nauvis["logistics"][0][k] for k in ("charging", "waiting_to_charge", "longest_queue")], [9, 9, {"waiting": 7, "x": 640, "y": 600}]),
+        "combat": (nauvis["combat"], {"big-biter": {"killed": 700, "killed_1h": 42000}, "stone-wall": {"lost": 5, "lost_1h": 300}}),
+        "pollution": (nauvis["pollution_sources"]["boiler"]["made"], 1201),
+        "built": ((nauvis["built"]["transport-belt"]["built"], nauvis["built"]["transport-belt"]["removed"]), (300, 40)),
+        "combinators": (sorted(c["does"] for c in nauvis["combinators"]["list"]), [
+            "(not set up)",
+            "count: count_signal = signal-N", "if signal-A < 20 AND coal@rare (red) > signal-B then signal-C = its input else signal-D = 7",
+            "iron-plate / 100 = signal-A", "iron-plate = 120"]),
+        "launches": (report["launches"], {"rockets": 40, "items": {"solar-panel": 57}}),
+        "silos": ([(s["status"], s["parts"]) for s in nauvis["silos"]], [("building_rocket", 37)]),
+        "platform": ([platform["platform"][k] for k in ("completed_trips", "damaged_tiles", "items_thrown_out", "last_location")], [3, 2, 1, "nauvis"]),
+        "player": ([(p["surface"], p["empty_slots"], p["inventory"]) for p in report["players"]], [("nauvis", 79, {"iron-plate": 100})]),
+        # The iron is in two chunks that touch at a corner, one of them mined. The oil is in a part nobody has seen.
+        "ore patches": (sorted((p["resource"], p["tiles"], p["chunks"], p["mined_chunks"]) for p in patches), [("copper-ore", 1, 1, 1), ("iron-ore", 3, 2, 1)]),
+        "belts": (sorted((b["item"], b["lanes"], b["full_lanes"], b["count"]) for b in nauvis["belts"]["items"]), [("iron-gear-wheel", 1, 0, 1), ("iron-plate", 1, 1, 4)]),
+        "only cold planets have heating": ("heating" in nauvis, False),
+        "frozen": ((aquilo["heating"]["frozen"], aquilo["heating"]["by_name"]), (1, {"assembling-machine-2": 1})),
+        "cold heat pipes": (aquilo["heating"]["heat_pipes"], {"count": 2, "under_30": 1, "min_temp": 15, "max_temp": 500}),
+        "spoilage": (aquilo["spoilage"], {"bioflux": {"count": 202, "where": {"container": 200, "belt": 2}, "avg_pct": 72.0, "worst_pct": 95, "over_90_pct": 100, "first_spoils_in_min": 6}}),
+        "trains": ((aquilo["trains"]["states"], aquilo["trains"]["out_of_fuel"]), ({"wait_station": 1, "no_path": 1}, 1)),
+        "a train": ([aquilo["trains"]["trains"][0][k] for k in ("locomotives", "cargo_wagons", "stop", "route", "cargo", "fuel")],
+                    [2, 2, "Base", ["Base", "Mine", "(a place on the rails)"], {"iron-ore": 700}, {"coal": 20}]),
+        "train stops": ([(s["name"], s["stops"], s["trains"], s.get("limit")) for s in aquilo["trains"]["stops"]], [("Base", 1, 1, None), ("Mine", 2, 0, 3)]),
         "plastic plants' missing ingredients": (plastic, {"petroleum-gas": 1, "coal": 1}),
         "steam tanks": (nauvis["nuclear"]["steam_tanks"], {"count": 1, "steam": 20000, "capacity": 25000}),
         "thruster fuel": (surfaces["platform-1"]["ship"]["thrusters"]["fluids"]["thruster-fuel"], 1700),

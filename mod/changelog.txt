@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+  Features:
+    - Production over the whole game, from the game's own graphs.
+    - Fluid in tanks, lab modules, research cost, power peaks and shortages, and the full heat of reactors.
+    - Crafts finished by each group of machines, so two reports show how much they really worked.
+    - Trains and stops, items that spoil, frozen buildings, and items above normal quality.
+    - Belts, ore patches on the explored map, combinator settings, robots waiting to charge, and deliveries on their way.
+    - Buildings placed, removed and lost, enemies killed, pollution by source, rocket silos and launches, and platform trips.
+    - What players carry. Players are numbered, not named.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.1
   Bugfixes:
     - The most a recipe can make now allows for random products. Uranium processing, recycling and asteroid crushing showed far too much.

@@ -76,3 +76,50 @@ for k in ["copper-plate","copper-cable","steel-plate","plastic-bar","low-density
 print("=== storage (pad / hub) after")
 for r in db.execute("select surface, entity, inventory, slots, empty_slots, item, count from storage_contents where snapshot_id=? and item in ('space-science-pack') or (snapshot_id=? and item is null)", (b, b)): print(r)
 
+# The rest comes straight from the reports. Those from older versions of the script don't have all of it.
+def report(sid):
+    raw = json.loads(db.execute("select raw_json from snapshots where id=?", (sid,)).fetchone()[0])
+    return raw, next((x for x in raw["surfaces"] if x["name"] == surface), {})
+def part(x, key): return x.get(key) or {}  # the game writes an empty table as []
+(RA, FA), (RB, FB) = report(a), report(b)
+for sid, S in ((a, FA), (b, FB)):
+    if "built" not in S:
+        print(f"=== snapshot {sid} has no more on {surface}: it is from an older version of the script, or there was nothing there")
+        sys.exit()
+minutes = (RB["game"]["tick"] - RA["game"]["tick"]) / 3600
+print(f"=== real use in the {minutes:.0f} minutes between the two: share of the most they could make. Machines that made nothing aren't listed")
+def finished(S): return {(c["recipe"], named(c["machine"], c["machine_quality"])): c for c in S.get("crafting") or [] if c.get("finished") is not None}
+DA, DB = finished(FA), finished(FB)
+use = []
+for k, c in DB.items():
+    # Only where the same number of machines kept the recipe. Finished crafts include the extra ones from productivity.
+    crafts = c["finished"] - DA[k]["finished"] if k in DA and DA[k]["count"] == c["count"] else -1
+    most = (c.get("crafts_per_min_max") or 0) * (1 + c["avg_productivity"]) * minutes
+    if crafts > 0 and most > 0:
+        use.append((crafts / most, k, c["count"]))
+for share, k, n in sorted(use, reverse=True): print(f"{k[0]:28s} {k[1]:22s} n={n:<4d} {share:5.0%}")
+print("=== tanks: share full")
+TA, TB = ({x["fluid"]: x for x in S.get("tanks") or []} for S in (FA, FB))
+def full(x): return f"{x['amount'] / x['capacity']:.0%} of {x['capacity']:.0f}" if x and x["capacity"] else "(none)"
+for k in sorted(set(TA) | set(TB)): print(f"{k:26s} {full(TA.get(k))} -> {full(TB.get(k))}")
+print("=== power now: asked for, most that can be made (MW), share of demand met, peak in the last hour")
+for sid, S in ((a, FA), (b, FB)):
+    for n in S.get("electric") or []:
+        if "demand" in n:
+            print(f"{sid} network {n['id']}: {n['demand'] / 1e6:.1f} of {n['max_production'] / 1e6:.1f}, {n['satisfaction']:.0%} met, peak {n.get('peak_1h', 0) / 1e6:.1f}")
+print("=== labs: modules and most research units per minute")
+for sid, S in ((a, FA), (b, FB)):
+    L = part(S, "labs")
+    if "module_slots" in L: print(sid, L["modules"] or "no modules", "in", L["module_slots"], "slots,", round(L.get("units_per_min_max", 0), 1), "units")
+def since(title, key, sides):
+    print(f"=== {title} between the two")
+    for k in sorted(set(part(FA, key)) | set(part(FB, key))):
+        ds = [part(part(FB, key), k).get(x, 0) - part(part(FA, key), k).get(x, 0) for x in sides]
+        if any(ds): print(f"{k:28s} " + "  ".join(f"{x} {v:.0f}" for x, v in zip(sides, ds) if v))
+since("buildings placed and removed", "built", ("built", "removed"))
+since("enemies killed and buildings lost", "combat", ("killed", "lost"))
+print("=== made above normal quality between the two")
+QA, QB = ({(x["item"], x["quality"]): x["made"] for x in S.get("quality") or []} for S in (FA, FB))
+for k in sorted(QB):
+    if QB[k] > QA.get(k, 0): print(f"{k[0]} ({k[1]}): {QB[k] - QA.get(k, 0):.0f}")
+print("=== rockets launched", part(RA, "launches").get("rockets"), "->", part(RB, "launches").get("rockets"))

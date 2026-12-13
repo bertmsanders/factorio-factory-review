@@ -41,3 +41,65 @@ print("=== key rates")
 for r in db.execute("select item, prod_10m, cons_10m from item_rates where snapshot_id=? and surface=? and item in ('battery','space-platform-foundation','sulfur','plastic-bar','engine-unit','iron-gear-wheel','space-science-pack','uranium-235','uranium-238','uranium-fuel-cell')", (sid, surface)): print(r)
 idx = (db.execute("select network_idx from robot_networks where snapshot_id=? and surface=? order by roboports desc limit 1", (sid, surface)).fetchone() or [None])[0]
 print("=== net stock", db.execute("select item, count from robot_network_contents where snapshot_id=? and surface=? and network_idx=? and item in ('battery','space-platform-foundation','uranium-235','uranium-238','uranium-fuel-cell','chemical-science-pack','engine-unit','advanced-circuit','steam-turbine','chemical-plant','solar-panel','asteroid-collector','gun-turret','thruster','crusher','cargo-landing-pad','space-platform-starter-pack','construction-robot','logistic-robot','storage-chest','heat-exchanger','assembling-machine-3')", (sid, surface, idx)).fetchall())
+
+# The rest is missing from reports made by older versions of the script.
+S = next((x for x in raw["surfaces"] if x["name"] == surface), {})
+def part(x, key): return x.get(key) or {}  # the game writes an empty table as []
+print("=== research queue: time left at the last hour's rate")
+L = part(S, "labs")
+now = part(L, "packs_per_min_max")
+for q in raw["research"].get("queue_cost") or []:
+    left, slowest = q["units"] * (1 - q["progress"]), (0, None)
+    for pack, n in (q["packs"] or {}).items():
+        rate = [db.execute(f"select sum({c}) from item_rates where snapshot_id=? and kind='item' and item=?", (sid, pack)).fetchone()[0] or 0 for c in ("cons_1h", "prod_1h")]
+        rate = rate[0] or rate[1]  # a pack the current research doesn't use: go by what is made
+        # A biolab uses less than one pack for a unit, and lab productivity gives more research for it.
+        share = now[pack] / L["units_per_min_max"] / n if pack in now and q["name"] == raw["research"].get("current") else 1
+        hours = left * n * share / (1 + L.get("avg_productivity", 0)) / rate / 60 if rate else float("inf")
+        slowest = max(slowest, (hours, pack), key=lambda x: x[0])
+    print(f"{q['name']} level {q['level']}: {left:.0f} units left, " + (f"{slowest[0]:.1f} h, set by {slowest[1]}" if slowest[0] < float("inf") else f"no {slowest[1]} made or used in the last hour"))
+if "module_slots" in L:
+    print("labs:", L["modules"] or "no modules", "in", L["module_slots"], "slots; most they could use per minute:", {k: round(v, 1) for k, v in now.items()})
+print("=== made per minute over time, latest first (1h = one number per hour)")
+for item, lines in sorted(part(part(S, "history"), "items").items()):
+    print(f"{item:26s} " + "  ".join(size + ": " + " ".join(f"{v:.0f}" if v >= 10 else f"{v:.2g}" for v in line) for size, line in (lines or {}).items()))
+print("=== tanks")
+for x in S.get("tanks") or []: print(f"{x['fluid']:26s} {x['amount']:.0f} of {x['capacity']:.0f} in {x['tanks']} tank(s), {x['systems']} pipe system(s)")
+print("=== power")
+for n in S.get("electric") or []:
+    if "demand" in n:
+        print(f"network {n['id']}: asks for {n['demand'] / 1e6:.1f} MW of the {n['max_production'] / 1e6:.1f} that can be made, {n['satisfaction']:.0%} met; last hour peak {n.get('peak_1h', 0) / 1e6:.1f}, average {n.get('average_1h', 0) / 1e6:.1f}")
+print("=== robots charging and waiting")
+for i, n in enumerate(S.get("logistics") or [], 1):
+    if "charging" in n: print(f"network {i}: {n['roboports']} roboport(s), {n['charging']} charging, {n['waiting_to_charge']} waiting", n.get("longest_queue") or "")
+print("=== pollution made in the last hour")
+for k, v in sorted(part(S, "pollution_sources").items(), key=lambda x: -x[1].get("made_1h", 0)):
+    if v.get("made_1h"): print(f"{k:26s} {v['made_1h']:.0f}")
+print("=== nearest ore patches that nothing mines")
+seen = {}
+for x in part(S, "patches").get("nearest") or []:
+    seen[x["resource"]] = seen.get(x["resource"], 0) + (not x["mined_chunks"])
+    if not x["mined_chunks"] and seen[x["resource"]] <= 4:
+        size = f"{x['yield_pct']}%" if "yield_pct" in x else x["amount"]
+        print(f"{x['resource']:14s} {size:>12} at {x['x']},{x['y']}, {x['distance']} tiles from the base")
+print("=== belts: items on them, and how many of the lanes are full")
+for x in (part(S, "belts").get("items") or [])[:25]: print(f"{x['item']:26s} {x['belt']:24s} {x['count']:6d} items, {x['full_lanes']} of {x['lanes']} lanes full")
+print("=== combinators")
+for x in part(S, "combinators").get("list") or []: print(f"{x['type']} at {x['x']},{x['y']}: {x['does']}" + (f"  ({x['description']})" if x.get("description") else ""))
+print("=== rockets launched:", part(raw, "launches").get("rockets"), " silos:", S.get("silos") or [])
+if S.get("trains"):
+    T = S["trains"]
+    print("=== trains", T["count"], T["states"], "locomotives out of fuel:", T["out_of_fuel"])
+    for x in T["trains"] or []:
+        if x["state"] not in ("on_the_path", "wait_station", "arrive_station"): print(f"  train {x['id']} at {x['x']},{x['y']}: {x['state']}, route {x['route']}")
+    for x in T["stops"] or []: print("  stop", x)
+if S.get("spoilage"):
+    print("=== spoilage")
+    for k, x in sorted(S["spoilage"].items()): print(f"{k:26s} {x['count']} items, {x['avg_pct']:.0f}% spoiled on average, {x['over_90_pct']} over 90%, first one gone in {x['first_spoils_in_min']:.0f} min, {x['where']}")
+if S.get("heating"):
+    print("=== frozen", S["heating"]["frozen"], S["heating"]["by_name"], "heat pipes", S["heating"]["heat_pipes"])
+if S.get("quality"):
+    print("=== above normal quality")
+    for x in S["quality"]: print(f"{x['item']} ({x['quality']}): made {x['made']:.0f}, used {x['used']:.0f}; last hour {x['made_1h']:.0f} and {x['used_1h']:.0f}")
+print("=== players carry")
+for p in raw.get("players") or []: print(f"player {p['index']} on {p['surface']}, {p.get('empty_slots')} of {p.get('slots')} slots empty:", p.get("inventory"))

@@ -122,6 +122,59 @@ CREATE TABLE IF NOT EXISTS circuit_roboports (
 CREATE TABLE IF NOT EXISTS unmet_requests (
   snapshot_id INTEGER, surface TEXT, item TEXT, chests_short INTEGER, short INTEGER, network_stock INTEGER
 );
+CREATE TABLE IF NOT EXISTS research_queue (
+  snapshot_id INTEGER, position INTEGER, name TEXT, level INTEGER, units INTEGER, unit_seconds REAL, progress REAL, packs_json TEXT
+);
+CREATE TABLE IF NOT EXISTS player_items (
+  snapshot_id INTEGER, player INTEGER, surface TEXT, item TEXT, count INTEGER
+);
+CREATE TABLE IF NOT EXISTS production_history (
+  snapshot_id INTEGER, surface TEXT, item TEXT, hours_per_point INTEGER, from_hour REAL, to_hour REAL, made_per_min REAL
+);
+CREATE TABLE IF NOT EXISTS quality_items (
+  snapshot_id INTEGER, surface TEXT, item TEXT, quality TEXT, made REAL, used REAL, made_1h REAL, used_1h REAL
+);
+CREATE TABLE IF NOT EXISTS tanks (
+  snapshot_id INTEGER, surface TEXT, fluid TEXT, tanks INTEGER, amount REAL, capacity REAL,
+  systems INTEGER, system_amount REAL, system_capacity REAL
+);
+CREATE TABLE IF NOT EXISTS combat (
+  snapshot_id INTEGER, surface TEXT, name TEXT, killed REAL, killed_1h REAL, lost REAL, lost_1h REAL
+);
+CREATE TABLE IF NOT EXISTS built (
+  snapshot_id INTEGER, surface TEXT, name TEXT, built REAL, built_1h REAL, removed REAL, removed_1h REAL
+);
+CREATE TABLE IF NOT EXISTS pollution_sources (
+  snapshot_id INTEGER, surface TEXT, name TEXT, made REAL, made_1h REAL, absorbed REAL, absorbed_1h REAL
+);
+CREATE TABLE IF NOT EXISTS ore_patches (
+  snapshot_id INTEGER, surface TEXT, resource TEXT, x INTEGER, y INTEGER, distance INTEGER, amount REAL,
+  tiles INTEGER, chunks INTEGER, mined_chunks INTEGER, yield_pct REAL
+);
+CREATE TABLE IF NOT EXISTS belts (
+  snapshot_id INTEGER, surface TEXT, item TEXT, belt TEXT, lanes INTEGER, full_lanes INTEGER, count INTEGER
+);
+CREATE TABLE IF NOT EXISTS heating (
+  snapshot_id INTEGER, surface TEXT, frozen INTEGER, frozen_json TEXT, hotspots_json TEXT,
+  heat_pipes INTEGER, heat_pipes_under_30 INTEGER, min_temp REAL, max_temp REAL
+);
+CREATE TABLE IF NOT EXISTS spoilage (
+  snapshot_id INTEGER, surface TEXT, item TEXT, count INTEGER, avg_pct REAL, worst_pct REAL,
+  over_90_pct INTEGER, first_spoils_in_min REAL, where_json TEXT
+);
+CREATE TABLE IF NOT EXISTS silos (
+  snapshot_id INTEGER, surface TEXT, x INTEGER, y INTEGER, status TEXT, parts INTEGER
+);
+CREATE TABLE IF NOT EXISTS trains (
+  snapshot_id INTEGER, surface TEXT, train_id INTEGER, state TEXT, train_group TEXT, stop TEXT, locomotives INTEGER,
+  cargo_wagons INTEGER, fluid_wagons INTEGER, x INTEGER, y INTEGER, route_json TEXT, cargo_json TEXT, fuel_json TEXT
+);
+CREATE TABLE IF NOT EXISTS train_stops (
+  snapshot_id INTEGER, surface TEXT, name TEXT, stops INTEGER, trains INTEGER, trains_limit INTEGER, status_json TEXT
+);
+CREATE TABLE IF NOT EXISTS combinators (
+  snapshot_id INTEGER, surface TEXT, type TEXT, x INTEGER, y INTEGER, does TEXT, description TEXT
+);
 CREATE VIEW IF NOT EXISTS v_science AS
   SELECT s.id AS snapshot_id, s.hours_played, r.item, r.prod_10m, r.cons_10m, r.prod_1h, r.cons_1h
   FROM item_rates r JOIN snapshots s ON s.id = r.snapshot_id
@@ -131,6 +184,17 @@ CREATE VIEW IF NOT EXISTS v_starved AS
   FROM crafting c JOIN snapshots s ON s.id = c.snapshot_id
   WHERE c.starved > 0;
 """
+
+# Columns added after the first version. A database made before that gets them here, at the end of the
+# table, and older snapshots have no value in them.
+ADDED = {
+    "crafting": ["finished INTEGER"],
+    "labs": ["modules_json TEXT", "module_slots INTEGER", "units_per_min_max REAL", "packs_per_min_max_json TEXT", "avg_productivity REAL"],
+    "power": ["max_production_w REAL", "demand_w REAL", "satisfaction REAL", "peak_1h_w REAL", "average_1h_w REAL"],
+    "robot_networks": ["charging INTEGER", "waiting_to_charge INTEGER", "longest_queue_json TEXT"],
+    "unmet_requests": ["on_the_way INTEGER"],
+    "nuclear": ["heat_full_mw REAL"],
+}
 
 STARVED = ("item_ingredient_shortage", "no_ingredients", "fluid_ingredient_shortage")
 
@@ -146,6 +210,21 @@ def lst(x):
 
 def js(x):
     return json.dumps(d(x) if not isinstance(x, list) else x, sort_keys=True)
+
+
+def open_database(path):
+    db = sqlite3.connect(path)
+    db.executescript(SCHEMA)
+    for table, columns in ADDED.items():
+        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        for column in columns:
+            if column.split()[0] not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    return db
+
+
+def insert(db, table, *values):
+    db.execute(f"INSERT INTO {table} VALUES ({','.join('?' * len(values))})", values)
 
 
 def find_map(seed, wanted):
@@ -195,8 +274,7 @@ def main():
 
     slug, new_settings = find_map(g.get("seed"), wanted)
     dbpath = maps.database(slug)
-    db = sqlite3.connect(dbpath)
-    db.executescript(SCHEMA)
+    db = open_database(dbpath)
     if db.execute("SELECT 1 FROM snapshots WHERE game_tick = ?", (tick,)).fetchone():
         print(f"{slug}: snapshot for tick {tick} already imported; nothing to do")
         return
@@ -211,12 +289,17 @@ def main():
         (tick, round(int(g.get("ticks_played", tick)) / 216000, 2), written, datetime.now().astimezone().isoformat(timespec="seconds"),
          d(g.get("mods")).get("base"), res.get("current"), res.get("progress"), json.dumps(lst(res.get("queue"))), len(lst(R.get("errors"))), raw))
     sid = cur.lastrowid
-    for key, val in (("research_tech", res.get("tech")), ("rocket", R.get("rocket"))):
+    for key, val in (("research_tech", res.get("tech")), ("rocket", R.get("rocket")), ("launches", R.get("launches"))):
         if isinstance(val, dict):
             db.execute("INSERT INTO extras VALUES (?,?,?)", (sid, key, json.dumps(val, sort_keys=True)))
     for u in lst(R.get("unautomated")):
         if isinstance(u, dict):
             db.execute("INSERT INTO unautomated VALUES (?,?,?,?)", (sid, u.get("recipe"), u.get("product"), u.get("category")))
+    for i, q in enumerate(lst(res.get("queue_cost")), 1):
+        insert(db, "research_queue", sid, i, q.get("name"), q.get("level"), q.get("units"), q.get("unit_seconds"), q.get("progress"), js(q.get("packs")))
+    for p in lst(R.get("players")):
+        for item, cnt in d(p.get("inventory")).items():
+            insert(db, "player_items", sid, p.get("index"), p.get("surface"), item, cnt)
 
     for S in lst(R.get("surfaces")):
         sn = S.get("name")
@@ -230,11 +313,11 @@ def main():
         for c in lst(S.get("crafting")):
             st = d(c.get("status"))
             sp = d(c.get("sample_starved"))
-            db.execute("INSERT INTO crafting VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO crafting VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        (sid, sn, c.get("recipe"), c.get("machine"), c.get("machine_quality"), c.get("count"),
                         st.get("working", 0), sum(st.get(k, 0) for k in STARVED), st.get("full_output", 0),
                         js(st), js(c.get("missing")), js(c.get("out_per_min_max")), js(c.get("in_per_min_max")), js(c.get("modules")),
-                        c.get("avg_productivity"), c.get("avg_beacons"), c.get("crafts_per_min_max"), sp.get("x"), sp.get("y")))
+                        c.get("avg_productivity"), c.get("avg_beacons"), c.get("crafts_per_min_max"), sp.get("x"), sp.get("y"), c.get("finished")))
         for m in lst(S.get("mining")):
             st = d(m.get("status"))
             db.execute("INSERT INTO mining VALUES (?,?,?,?,?,?,?,?,?)",
@@ -247,15 +330,18 @@ def main():
                        (sid, sn, o.get("type"), o.get("name"), o.get("quality"), o.get("count"), js(o.get("status"))))
         L = S.get("labs")
         if isinstance(L, dict):
-            db.execute("INSERT INTO labs VALUES (?,?,?,?,?,?)",
-                       (sid, sn, L.get("count"), js(L.get("status")), js(L.get("missing")), json.dumps(lst(L.get("research_needs")))))
+            insert(db, "labs", sid, sn, L.get("count"), js(L.get("status")), js(L.get("missing")), json.dumps(lst(L.get("research_needs"))),
+                   None if L.get("modules") is None else js(L["modules"]), L.get("module_slots"), L.get("units_per_min_max"),
+                   js(L.get("packs_per_min_max")), L.get("avg_productivity"))
         for N in lst(S.get("electric")):
-            db.execute("INSERT INTO power VALUES (?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO power VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                        (sid, sn, N.get("id"), N.get("input_total") or 0, N.get("output_total") or 0,
-                        js(N.get("input")), js(N.get("output"))))
+                        js(N.get("input")), js(N.get("output")),
+                        N.get("max_production"), N.get("demand"), N.get("satisfaction"), N.get("peak_1h"), N.get("average_1h")))
         for i, N in enumerate(lst(S.get("logistics")), 1):
-            db.execute("INSERT INTO robot_networks VALUES (?,?,?,?,?,?,?,?)",
-                       (sid, sn, i, N.get("roboports"), N.get("logistic_total"), N.get("logistic_idle"), N.get("construction_total"), N.get("construction_idle")))
+            insert(db, "robot_networks", sid, sn, i, N.get("roboports"), N.get("logistic_total"), N.get("logistic_idle"),
+                   N.get("construction_total"), N.get("construction_idle"), N.get("charging"), N.get("waiting_to_charge"),
+                   json.dumps(N["longest_queue"]) if N.get("longest_queue") else None)
             for item, cnt in d(N.get("contents")).items():
                 db.execute("INSERT INTO robot_network_contents VALUES (?,?,?,?,?)", (sid, sn, i, item, cnt))
         for E in lst(S.get("storage")):
@@ -292,8 +378,7 @@ def main():
                             r.get("available_construction_signal"), r.get("total_construction_signal"), json.dumps(r.get("wires"))))
         for u in lst(d(S.get("unmet_requests")).get("items")):
             if isinstance(u, dict):
-                db.execute("INSERT INTO unmet_requests VALUES (?,?,?,?,?,?)",
-                           (sid, sn, u.get("item"), u.get("chests_short"), u.get("short"), u.get("network_stock")))
+                insert(db, "unmet_requests", sid, sn, u.get("item"), u.get("chests_short"), u.get("short"), u.get("network_stock"), u.get("on_the_way"))
         RS = S.get("reserves")
         if isinstance(RS, dict):
             for it in lst(RS.get("items")):
@@ -309,9 +394,47 @@ def main():
         if isinstance(N, dict):
             rs = lst(N.get("reactors"))
             bonuses = [r.get("neighbour_bonus") for r in rs if isinstance(r, dict) and r.get("neighbour_bonus") is not None]
-            db.execute("INSERT INTO nuclear VALUES (?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO nuclear VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                        (sid, sn, len(rs), min(bonuses) if bonuses else None, N.get("min_reactor_temp"), N.get("heat_mw"),
-                        d(N.get("heat_exchangers")).get("max_mw"), N.get("turbine_max_mw"), N.get("limit_mw"), json.dumps(N, sort_keys=True)))
+                        d(N.get("heat_exchangers")).get("max_mw"), N.get("turbine_max_mw"), N.get("limit_mw"), json.dumps(N, sort_keys=True), N.get("heat_mw_full")))
+
+        # The sections below are missing from reports made by older versions of the script.
+        for table, key, names in (("combat", "combat", ("killed", "lost")), ("built", "built", ("built", "removed")),
+                                  ("pollution_sources", "pollution_sources", ("made", "absorbed"))):
+            for name, v in d(S.get(key)).items():
+                insert(db, table, sid, sn, name, *(v.get(f"{side}{window}", 0) for side in names for window in ("", "_1h")))
+        hours = tick / 216000
+        for item, lines in d(d(S.get("history")).get("items")).items():
+            for size, points in d(lines).items():
+                size = int(size.rstrip("h"))
+                for i, v in enumerate(lst(points)):
+                    insert(db, "production_history", sid, sn, item, size, round(max(hours - (i + 1) * size, 0), 2), round(hours - i * size, 2), v)
+        for q in lst(S.get("quality")):
+            insert(db, "quality_items", sid, sn, q.get("item"), q.get("quality"), q.get("made"), q.get("used"), q.get("made_1h"), q.get("used_1h"))
+        for x in lst(S.get("tanks")):
+            insert(db, "tanks", sid, sn, x.get("fluid"), x.get("tanks"), x.get("amount"), x.get("capacity"), x.get("systems"), x.get("system_amount"), x.get("system_capacity"))
+        for x in lst(d(S.get("patches")).get("nearest")):
+            insert(db, "ore_patches", sid, sn, x.get("resource"), x.get("x"), x.get("y"), x.get("distance"), x.get("amount"),
+                   x.get("tiles"), x.get("chunks"), x.get("mined_chunks"), x.get("yield_pct"))
+        for x in lst(d(S.get("belts")).get("items")):
+            insert(db, "belts", sid, sn, x.get("item"), x.get("belt"), x.get("lanes"), x.get("full_lanes"), x.get("count"))
+        H = S.get("heating")
+        if isinstance(H, dict):
+            hp = d(H.get("heat_pipes"))
+            insert(db, "heating", sid, sn, H.get("frozen"), js(H.get("by_name")), json.dumps(lst(H.get("hotspots"))),
+                   hp.get("count"), hp.get("under_30"), hp.get("min_temp"), hp.get("max_temp"))
+        for item, x in d(S.get("spoilage")).items():
+            insert(db, "spoilage", sid, sn, item, x.get("count"), x.get("avg_pct"), x.get("worst_pct"), x.get("over_90_pct"), x.get("first_spoils_in_min"), js(x.get("where")))
+        for x in lst(S.get("silos")):
+            insert(db, "silos", sid, sn, x.get("x"), x.get("y"), x.get("status"), x.get("parts"))
+        T = d(S.get("trains"))
+        for x in lst(T.get("trains")):
+            insert(db, "trains", sid, sn, x.get("id"), x.get("state"), x.get("group"), x.get("stop"), x.get("locomotives"), x.get("cargo_wagons"),
+                   x.get("fluid_wagons"), x.get("x"), x.get("y"), json.dumps(lst(x.get("route"))), js(x.get("cargo")), js(x.get("fuel")))
+        for x in lst(T.get("stops")):
+            insert(db, "train_stops", sid, sn, x.get("name"), x.get("stops"), x.get("trains"), x.get("limit"), js(x.get("status")))
+        for x in lst(d(S.get("combinators")).get("list")):
+            insert(db, "combinators", sid, sn, x.get("type"), x.get("x"), x.get("y"), x.get("does"), x.get("description"))
 
     db.commit()
     if new_settings:

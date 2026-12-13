@@ -48,7 +48,7 @@ def drills(resource, drill, count, status, x, y):
             "avg_productivity": 0.1, "chunks": [{"x": x, "y": y, "count": count}]}
 
 
-def report(hours, progress, crafting, items, labs, stock, engines_waiting, megawatts):
+def report(hours, progress, crafting, items, labs, stock, engines_waiting, megawatts, tank):
     gas = items["chemical-science-pack"]["prod_10m"] * 37.5  # for its plastic and sulfur
     return {
         "errors": [],
@@ -57,10 +57,15 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
                  "mods": {"base": "2.1.0", "space-age": "2.1.0", "quality": "2.1.0", "elevated-rails": "2.1.0"}},
         "research": {
             "current": "low-density-structure", "progress": progress, "queue": ["low-density-structure", "processing-unit"],
+            "queue_cost": [
+                {"name": "low-density-structure", "level": 1, "units": 2600, "unit_seconds": 30, "progress": progress, "packs": {item: 1 for item in labs["research_needs"]}},
+                {"name": "processing-unit", "level": 1, "units": 300, "unit_seconds": 30, "progress": 0, "packs": {item: 1 for item in labs["research_needs"]}}],
             "recipe_productivity": {}, "bonuses": {"mining_drill_productivity_bonus": 0.1, "laboratory_speed_modifier": 0},
             "tech": {"researched_count": 60, "levels": {"mining-productivity": 1}, "planets_discovered": [],
                      "key": {"logistic-system": False, "space-science-pack": False}},
         },
+        "launches": {"rockets": 0, "items": {}},
+        "players": [{"index": 1, "surface": "nauvis", "slots": 80, "empty_slots": 77, "inventory": {"engine-unit": 12, "pipe": 100, "steel-plate": 50}}],
         "surfaces": [{
             "name": "nauvis", "planet": "nauvis", "pollution": 5000, "evolution": 0.3,
             "crafting": crafting,
@@ -90,9 +95,24 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
             "labs": labs,
             "electric": [{"id": 1, "input_total": megawatts * 1e6, "output_total": megawatts * 1e6,
                           "input": {"electric-furnace": 4e6, "assembling-machine-2": 3e6, "electric-mining-drill": (megawatts - 7) * 1e6},
-                          "output": {"steam-engine": megawatts * 1e6}}],
+                          "output": {"steam-engine": megawatts * 1e6},
+                          "demand": megawatts * 1e6, "max_production": 14 * 0.9e6, "satisfaction": 1,
+                          "peak_1h": (megawatts + 0.4) * 1e6, "average_1h": megawatts * 1e6}],
             "logistics": [{"roboports": 4, "logistic_total": 40, "logistic_idle": 35, "construction_total": 30, "construction_idle": 30,
-                           "contents": stock}],
+                           "charging": 2, "waiting_to_charge": 0, "contents": stock}],
+            "tanks": [{"fluid": "petroleum-gas", "tanks": 2, "amount": tank, "capacity": 50000, "systems": 1, "system_amount": tank + 900, "system_capacity": 52000}],
+            "history": {"note": "items made per minute, latest first. 5h = one point per 5 hours, and so on", "items": history(hours, items)},
+            "built": {"assembling-machine-2": {"built": sum(c["count"] for c in crafting if c["machine"] == "assembling-machine-2") + 3, "removed": 3},
+                      "inserter": {"built": 160 if engines_waiting else 168, "removed": 12}},
+            "combat": {"small-biter": {"killed": 240 if engines_waiting else 275}, "stone-wall": {"lost": 6}},
+            "pollution_sources": {"electric-mining-drill": {"made": 90000, "made_1h": 13000}, "boiler": {"made": 60000, "made_1h": 9000}, "tree-proxy": {"absorbed": 40000, "absorbed_1h": 3000}},
+            "patches": {"count": 3, "nearest": [
+                {"resource": "iron-ore", "amount": 1200000, "tiles": 400, "chunks": 2, "mined_chunks": 2, "x": 208, "y": 16, "distance": 137},
+                {"resource": "copper-ore", "amount": 2500000, "tiles": 600, "chunks": 3, "mined_chunks": 0, "x": -240, "y": 180, "distance": 349},
+                {"resource": "crude-oil", "amount": 1500000, "tiles": 5, "chunks": 1, "mined_chunks": 0, "x": 500, "y": 400, "distance": 500, "yield_pct": 500}]},
+            "belts": {"belts": 900, "items": [{"item": "iron-plate", "belt": "transport-belt", "lanes": 300, "full_lanes": 120, "count": 900},
+                                              {"item": "engine-unit", "belt": "transport-belt", "lanes": 40, "full_lanes": 0, "count": 6 if engines_waiting else 70}]},
+            "combinators": {"count": 1, "list": [{"type": "decider-combinator", "x": 90, "y": 70, "does": "if steam < 2000 then signal-A = 1", "description": "low steam"}]},
             "storage": [],
             # An inserter that stops once the robots hold enough: a cap, not a problem.
             "circuit_controlled": {"count": 1, "entities": [
@@ -108,6 +128,23 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
                         {"recipe": "solar-panel", "product": "solar-panel", "category": "crafting"}],
         "rocket": {"lift_weight": 1000000, "per_rocket": {}},
     }
+
+
+def history(hours, items):
+    """Growth in a straight line up to the latest hour, which is the hour's average."""
+    def line(now, size):
+        return [round(now * max(hours - (i + 0.5) * size, 0) / hours, 1) for i in range(min(10, math.ceil(hours / size)))]
+    return {item: {"1h": line(r["prod_1h"], 1), "5h": line(r["prod_1h"], 5)} for item, r in items.items()
+            if item in ("chemical-science-pack", "engine-unit", "iron-plate")}
+
+
+def add_finished(reports):
+    """Crafts finished so far: what the working machines make in 20 hours, and in the 2 hours after."""
+    total = {}
+    for data, hours in zip(reports.values(), (20, 2)):
+        for group in data["surfaces"][0]["crafting"]:
+            crafts = group["crafts_per_min_max"] * group["status"].get("working", 0) / group["count"] * hours * 60
+            total[group["recipe"]] = group["finished"] = total.get(group["recipe"], 0) + round(crafts)
 
 
 def factory(per_minute, iron, copper, engine_status, chemical_status, chemical_missing):
@@ -152,19 +189,22 @@ def lab_group(working):
     needs = ["automation-science-pack", "logistic-science-pack", "chemical-science-pack"]
     waiting = 10 - working
     return {"count": 10, "status": {"working": working, "missing_science_packs": waiting},
-            "missing": {"chemical-science-pack": waiting}, "research_needs": needs}
+            "missing": {"chemical-science-pack": waiting}, "research_needs": needs,
+            # A lab needs 30 seconds for a unit, so ten of them can do 20 a minute.
+            "modules": {}, "module_slots": 20, "avg_productivity": 0, "units_per_min_max": 20, "packs_per_min_max": {item: 20 for item in needs}}
 
 
 REPORTS = {
     "report-1.json": report(
         20, 0.25, factory(9, 330, 150, {"working": 2}, {"working": 2, "item_ingredient_shortage": 2}, {"engine-unit": 2}),
         rates(9, 9, 330, 150), lab_group(5),
-        {"steel-plate": 800, "advanced-circuit": 300, "iron-plate": 1200}, True, 9.5),
+        {"steel-plate": 800, "advanced-circuit": 300, "iron-plate": 1200}, True, 9.5, 41000),
     "report-2.json": report(
         22, 0.8, factory(15, 400, 190, {"working": 4}, {"working": 4}, {}),
         rates(15, 16, 400, 190), lab_group(8),
-        {"steel-plate": 760, "advanced-circuit": 260, "engine-unit": 45, "iron-plate": 1150}, False, 11),
+        {"steel-plate": 760, "advanced-circuit": 260, "engine-unit": 45, "iron-plate": 1150}, False, 11, 23000),
 }
+add_finished(REPORTS)
 
 
 def text(data):

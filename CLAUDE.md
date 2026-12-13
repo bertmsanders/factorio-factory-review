@@ -20,10 +20,12 @@ Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline 
 - `mod/` is the installable mod. `scripts/build-mod.py` adds `factory-report.lua` to it as a function that gets `HOST`, which runs each `try` section in a later tick. So code outside a section can't use a section's result, and buildings can disappear between sections.
 - In `mod/control.lua`, `storage` must change the same way on every computer in a multiplayer game. Read the comment at its top first. Raise the version in `mod/info.json` and add to `mod/changelog.txt` when the mod changes.
 - Searching a surface is slow. Get the player's own buildings with `owned(types)`, which shares one search, and add new types to `TYPES`.
+- Reports hold long lists, so round numbers with `short`. Loops over thousands of things work in batches, each in its own `try`.
 - Run `scripts/test.py` after every change, and if Factorio is installed, `scripts/report.py --out test/out/real.json` to try it in the real game. Two mock errors are expected: "no stats for platform in mock" and "Unknown entity type: lightning-attractor".
 - `test/mock-harness.lua` and `example/` hold invented data only. Never copy numbers or coordinates from a real map into them.
 
 ## Scripts
 - Keep every script in Python 3.9 or later, standard library only, and working on Windows, Mac and Linux. Anything that differs by system (Factorio's folder, the clipboard) goes through `scripts/maps.py`, `scripts/build.py` or `scripts/report.py`.
 - On Windows run them with `py -I`: `python` can open the Microsoft Store instead. On a Mac or Linux use `python3 -I`.
+- A new table or column must also reach databases that already exist: add tables to `SCHEMA` and columns to `ADDED` in `import-report.py`, and let `compare.py` and `show.py` cope with reports that don't have it.
 - Run `scripts/test-example.py` after changing one. If you change `example/make-example.py`, run it and commit the new reports too.

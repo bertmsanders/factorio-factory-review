@@ -2,7 +2,7 @@
 
 Find out what is holding your Factorio factory back.
 
-A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates, power, ore left, robots, labs, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let [Claude](https://claude.com/claude-code) review them with you.
+A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates and how they grew, power, fluids, ore left, robots, labs, trains, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let [Claude](https://claude.com/claude-code) review them with you.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Wube Software. Factorio is a trademark of Wube Software.
 
@@ -118,7 +118,7 @@ With more than one map, `compare.py` and `show.py` need `--map` too. Apart from 
 **If it can't find Factorio:** it looks in the log of the last time you played, so start the game once. If that doesn't help, set the environment variable `FACTORIO_EXE` to the program. The script has been used with the Steam version on Windows. On Mac and Linux it has only been tested with a stand-in for the game, so use the command below if it doesn't work there.
 
 ### Or use the mod
-If you already play with mods, the mod can make reports on a timer while you play. It doesn't change the factory, and works in small steps so the game doesn't freeze: in a 59-hour factory, the slowest step took 66 ms.
+If you already play with mods, the mod can make reports on a timer while you play. It doesn't change the factory, and works in small steps so the game doesn't freeze: in a 59-hour factory, the slowest step took 71 ms.
 
 If you don't use mods, stay with `report.py`: with any mod installed, achievements are counted separately and don't register on Steam.
 
@@ -146,7 +146,7 @@ The settings are under Settings > Mod settings > Map, and you can change them wh
 
 Type `/factory-report` in the console for a report right now, or `/factory-report status` to see when the next one is due. In multiplayer, only admins can.
 
-Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 130 KB for a big factory.
+Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 165 KB for a big factory. It includes what every player on the team carries, with numbers instead of names.
 
 The mod has been tested in single player and on a dedicated server with nobody connected. Other players joining, and a game hosted from the menu, haven't been tried.
 
@@ -204,7 +204,8 @@ To keep your maps in Git, use a **private** repository of your own, and remove t
 ## Known limits
 
 - **The report is one moment.** A machine counted as short of something may only be between deliveries. The rates (10 minutes and 1 hour) show what happens over time.
-- **Not recorded:** belts and what's on them, oil and gas tanks, modules in labs, combinator settings, and the player's inventory.
+- **Not recorded:** what's on underground belts and splitters, and the player's armor.
+- **Some readings have never met a real factory.** Trains, spoilage, freezing and items above normal quality were tested in the game on ones a script made. If one looks wrong, please open an issue.
 - **`compare.py` and `show.py` list a fixed set of common items.** The rest is in the database.
 - **Game updates can break readings quietly.** The script skips fields the game no longer has, so a value can go missing without an error. It was written for 2.1.
 - **Two saves of the same map share a seed.** The importer can't tell them apart, so keep one history per map.
@@ -225,7 +226,7 @@ That builds the one-line command, runs the script in each form it has against a 
 
 After changing one of the Python scripts, run `py -I scripts/test-example.py`. GitHub runs both tests on Windows, Mac and Linux for every push.
 
-Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform names and list of mods.
+Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform and train stop names, what players carry, and your list of mods.
 
 ## License
 

@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -95,9 +96,15 @@ def main():
             "chemical-science-pack prod 9.0 -> 15.0",
             "n=4 item_ingredient_shortage=2 working=2 -> n=4 working=4",
             "engine-unit assembling-machine-2 | n=2 working=2 -> n=4 working=4",
+            "=== real use in the 120 minutes", "chemical-science-pack assembling-machine-2 n=4 100%",
+            "petroleum-gas 82% of 50000 -> 46% of 50000", "2 network 1: 11.0 of 12.6, 100% met, peak 11.4",
+            "2 no modules in 20 slots, 20 units", "assembling-machine-2 built 2", "small-biter killed 35", "rockets launched 0 -> 0",
         ])
         run("scripts/compare.py", "1", "2", "--map", "example", "--surface", "vulcanus", expect="on vulcanus")
-        run("scripts/show.py", expect=["example snapshot 2", '"chemical-science-pack": 15.0'])
+        run("scripts/show.py", expect=[
+            "example snapshot 2", '"chemical-science-pack": 15.0', "low-density-structure level 1: 520 units left, 1.0 h, set by chemical-science-pack",
+            "chemical-science-pack 1h: 8.8 8.4 8 ", "petroleum-gas 23000 of 50000 in 2 tank(s)", "copper-ore 2500000 at -240,180, 349 tiles",
+            "crude-oil 500% at 500,400", "if steam < 2000 then signal-A = 1 (low steam)", "electric-mining-drill 13000", "77 of 80 slots empty"])
         run("scripts/show.py", "1", "--map", "example", expect="example snapshot 1")
 
         run("scripts/compare.py", "1", expect="Usage:", fails=True)
@@ -184,6 +191,13 @@ def main():
         vulcanus["labs"]["count"] = 3
         vulcanus["logistics"][0].update(roboports=1, contents={"iron-plate": 7})
         rare.update(machine_quality="rare", count=1, status={"working": 1})
+        # What only other planets have, as the game would write it.
+        vulcanus.update(
+            spoilage={"bioflux": {"count": 30, "avg_pct": 50, "worst_pct": 95, "over_90_pct": 10, "first_spoils_in_min": 6, "where": {"belt": 30}}},
+            heating={"frozen": 2, "by_name": {"inserter": 2}, "hotspots": [], "heat_pipes": {"count": 5, "under_30": 1, "min_temp": 15, "max_temp": 500}},
+            silos=[{"x": 1, "y": 2, "status": "rocket_ready", "parts": 50}], quality=[{"item": "pipe", "quality": "rare", "made": 4, "used": 0, "made_1h": 1, "used_1h": 0}],
+            trains={"count": 1, "states": {"no_path": 1}, "out_of_fuel": 1, "stops": [{"name": "Mine", "stops": 2, "trains": 0, "limit": 3, "status": {"normal": 2}}],
+                    "trains": [{"id": 7, "state": "no_path", "group": "", "x": 3, "y": 4, "locomotives": 1, "cargo_wagons": 2, "fluid_wagons": 0, "route": ["Mine"], "cargo": [], "fuel": []}]})
         nauvis["crafting"].append(rare)
         two["surfaces"].append(vulcanus)
         for file in ("two-1.json", "two-2.json"):
@@ -191,10 +205,49 @@ def main():
             run("import-report.py", file, "--map", "фабрика-1", expect="imported snapshot")
             two["game"]["tick"] += 600
             rare.update(count=2, status={"working": 2})
+            vulcanus["quality"][0]["made"] = 9
         run("scripts/compare.py", "--map", "фабрика-1", expect=[
             "iron-plate electric-furnace (rare) | n=1 working=1 -> n=2 working=2", "1 (10, ", "iron-plate 1200 -> 1200"])
         run("scripts/compare.py", "--map", "фабрика-1", "--surface", "vulcanus", expect=[
-            "1 (3, ", "=== mining after === entities changed", "1 [(1, 1, 40,", "iron-plate 7 -> 7"])
+            "1 (3, ", "=== mining after === entities changed", "1 [(1, 1, 40,", "iron-plate 7 -> 7", "pipe (rare): 5"])
+        run("scripts/show.py", "--map", "фабрика-1", "--surface", "vulcanus", expect=[
+            "train 7 at 3,4: no_path, route ['Mine']", "locomotives out of fuel: 1", "bioflux 30 items, 50% spoiled", "frozen 2 {'inserter': 2}",
+            "pipe (rare): made 9", "'status': 'rocket_ready'"])
+
+        # A history from before the script read all this: the importer adds what's missing, and the old snapshot still shows.
+        old = json.loads(before["report-1.json"])
+        for part, names in ((old, ("launches", "players")), (old["research"], ("queue_cost",)), (old["surfaces"][0], (
+                "tanks", "history", "built", "combat", "pollution_sources", "patches", "belts", "combinators"))):
+            for name in names:
+                del part[name]
+        for group in old["surfaces"][0]["crafting"]:
+            del group["finished"]
+        for name in ("modules", "module_slots", "avg_productivity", "units_per_min_max", "packs_per_min_max"):
+            del old["surfaces"][0]["labs"][name]
+        old["game"]["seed"] = "55"
+        (copy / "old.json").write_text(json.dumps(old), encoding="utf-8")
+        run("scripts/new-map.py", "old", expect="created maps/old")
+        run("import-report.py", "old.json", "--map", "old", expect="imported snapshot 1")
+        db = sqlite3.connect(copy / "maps" / "old" / "factory-history.sqlite")
+        db.execute("DROP TABLE tanks")
+        # DROP COLUMN needs a newer SQLite than Python 3.9 may have, so make the table again.
+        db.execute("CREATE TABLE temporary AS SELECT snapshot_id, surface, item, chests_short, short, network_stock FROM unmet_requests")
+        db.execute("DROP TABLE unmet_requests")
+        db.execute("ALTER TABLE temporary RENAME TO unmet_requests")
+        db.commit()
+        db.close()
+        run("scripts/show.py", "--map", "old", expect="old snapshot 1")
+        new = json.loads(before["report-2.json"])
+        new["game"]["seed"] = "55"
+        new["surfaces"][0]["unmet_requests"]["items"] = [{"item": "pipe", "chests_short": 1, "short": 9, "on_the_way": 4, "network_stock": 50}]
+        (copy / "new.json").write_text(json.dumps(new), encoding="utf-8")
+        run("import-report.py", "new.json", expect="imported snapshot 2")
+        db = sqlite3.connect(copy / "maps" / "old" / "factory-history.sqlite")
+        found = db.execute("SELECT short, on_the_way FROM unmet_requests").fetchall() + db.execute("SELECT fluid FROM tanks").fetchall()
+        db.close()
+        if found != [(9, 4), ("petroleum-gas",)]:
+            sys.exit(f"FAILED: the importer didn't bring an old history up to date: {found}")
+        run("scripts/compare.py", "--map", "old", expect=["chemical-science-pack prod 9.0 -> 15.0", "snapshot 1 has no more on nauvis"])
 
         run("scripts/build-mod.py", "--install", expect=["built dist/factory-report_", "installed in"])
         if not list((game / "mods").glob("factory-report_*.zip")):
