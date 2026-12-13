@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.1
+  Bugfixes:
+    - The most a recipe can make now includes productivity from research. Steel showed too little.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.0
   Features:
     - Production over the whole game, from the game's own graphs.

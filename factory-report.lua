@@ -812,6 +812,11 @@ for _, s in pairs(game.surfaces) do
             missing = {},
           }
           C[key] = g
+
+          -- Research can make a recipe more productive (steel, for example). A machine's own bonus
+          -- leaves that out, and the two add up, as far as the recipe allows.
+          g.research = prop(prop(force.recipes, rn), "productivity_bonus") or 0
+          g.bonus_limit = prop(prop(prototypes.recipe, rn), "maximum_productivity") or math.huge
         end
         g.count = g.count + 1
         local sn = stat(e)
@@ -842,7 +847,8 @@ for _, s in pairs(game.surfaces) do
         end
 
         -- Add up speed, and speed including productivity, to get the group's capacity.
-        local sp, pb = prop(e, "crafting_speed") or 0, prop(e, "productivity_bonus") or 0
+        local sp = prop(e, "crafting_speed") or 0
+        local pb = math.min((prop(e, "productivity_bonus") or 0) + g.research, g.bonus_limit)
         g.speed_sum = g.speed_sum + sp
         g.prod_sum = g.prod_sum + pb
         g.eff_sum = g.eff_sum + sp * (1 + pb)
@@ -905,6 +911,8 @@ for _, s in pairs(game.surfaces) do
         g.prod_sum = nil
         g.eff_sum = nil
         g.beacon_sum = nil
+        g.research = nil
+        g.bonus_limit = nil
         table.insert(S.crafting, g)
       end
       table.sort(S.crafting, function(a, b) return a.count > b.count end)

@@ -82,6 +82,7 @@ SELECT snapshot_id, prod_10m, cons_10m, prod_1h, cons_1h FROM item_rates WHERE i
 - **Status is one moment.** A machine counted as starved may only be between deliveries. Check it against the rates, or against the real use that `compare.py` prints, before calling it a problem.
 - **`crafts_per_min_max` counts crafts, not items, and leaves out productivity.** Use `max_out_json` for items. Chemical science, for example, makes 2 packs per craft.
 - **Finished crafts include the extra ones from productivity,** so divide by the maximum with productivity in it, as the query above does. A machine that changed recipe takes its count with it, so `compare.py` skips groups whose number of machines changed.
+- **`avg_productivity` includes research** that makes a recipe more productive, such as steel. Reports made before mod version 0.2.1 leave it out: steel's `max_out_json` is too low there, and its real use too high.
 - **A group can hide a split.** Two blocks with the same recipe and machine are one row, with one example position.
 - **`missing_json` is a count of machines** short of each ingredient, not an amount.
 - **`heat_mw` is low between fuel cells,** because a reactor's neighbour bonus only counts while its neighbours burn. Use `heat_full_mw` for what the plant can do. `limit_mw` uses that too.
