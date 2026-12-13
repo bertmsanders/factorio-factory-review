@@ -2,7 +2,7 @@
 
 Find out what is holding your Factorio factory back.
 
-A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates and how they grew, power, fluids, ore left, robots, labs, trains, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let [Claude](https://claude.com/claude-code) review them with you.
+A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates and how they grew, power, fluids, ore left, robots, labs, trains, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let an [AI assistant](#with-an-ai-assistant) review them with you: Claude Code, Codex, OpenCode or GitHub Copilot.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Wube Software. Factorio is a trademark of Wube Software.
 
@@ -25,13 +25,13 @@ engine-unit                  assembling-machine-2   | n=2 working=2  ->  n=4 wor
 2 (10, '{"missing_science_packs": 2, "working": 8}', '{"chemical-science-pack": 2}')
 ```
 
-It worked: science went from 9 to 15 packs a minute. Two labs are still waiting for chemical science, and all four machines that make it are now busy, so those machines are the next limit. With Claude, you get that kind of answer in words, with what to build next.
+It worked: science went from 9 to 15 packs a minute. Two labs are still waiting for chemical science, and all four machines that make it are now busy, so those machines are the next limit. With an AI assistant, you get that kind of answer in words, with what to build next.
 
 ## What you need
 
 - Python 3.9 or later, with nothing extra to install.
 - Factorio 2.1 to make your own reports. It has been used with Space Age, in single player. The base game alone and other mods haven't been tried.
-- [Claude Code](https://claude.com/claude-code), only if you want Claude to do the reviewing.
+- An [AI assistant](#with-an-ai-assistant), only if you want one to do the reviewing.
 
 The commands differ a little by system. This page shows the Windows form; on a Mac or Linux, type `python3` instead of `py`.
 
@@ -181,19 +181,46 @@ Start at the labs. Which pack is missing? Which machines make it, and what are t
 | `disabled_by_control_behavior` | A condition switched it off, usually on purpose |
 | All `working` | At its maximum, so it may be the limit |
 
-Everything is in `maps/<map>/factory-history.sqlite`, which any SQLite tool can open. [The data reference](.claude/skills/factory-review/references/report-data.md) lists the tables, some queries, and the traps in the numbers.
+Everything is in `maps/<map>/factory-history.sqlite`, which any SQLite tool can open. [The data reference](.agents/skills/factory-review/references/report-data.md) lists the tables, some queries, and the traps in the numbers.
 
-## With Claude
+## With an AI assistant
 
-Open this folder in Claude Code. It comes with a [skill](.claude/skills/factory-review/SKILL.md) that covers all of the above, so you can just say:
+The project comes with a [skill](.agents/skills/factory-review/SKILL.md), a set of instructions that covers all of the above. Open this folder in one of these, on the computer you play on:
+
+| Tool | Finds the skill by itself | To ask for it by name |
+|---|---|---|
+| [Claude Code](https://claude.com/claude-code) | Yes | `/factory-review` |
+| [Codex](https://developers.openai.com/codex), in the ChatGPT desktop app, a terminal or your editor | Yes | `$factory-review` |
+| [OpenCode](https://opencode.ai) | Yes | "Use the factory-review skill" |
+| [GitHub Copilot](https://github.com/features/copilot), in agent mode or a terminal | Yes, where Copilot supports skills. Elsewhere its instructions point to the skill | "Use the factory-review skill" |
+
+Then just say:
 
 - "Track a new map"
 - "Check the factory"
 - "What should I build next?"
 
-Claude makes the report, works out what limits the factory, and keeps the map's notes, to-do list and timeline up to date. Tell it what you've built on purpose, such as backup power or reserve chests, and it records that so later reviews respect it.
+It makes the report, works out what limits the factory, and keeps the map's notes, to-do list and timeline up to date. Tell it what you've built on purpose, such as backup power or reserve chests, and it records that so later reviews respect it.
 
-Claude reads your reports and notes to do this, so their contents go to Anthropic. The scripts themselves send nothing anywhere.
+The project was made and used with Claude Code. Support for the others follows their documentation and hasn't been tried in them yet, so please open an issue if something doesn't work.
+
+**If it can't make a report:** some tools run commands in a sandbox, which can stop the script from starting Factorio. Allow that command when the tool asks, or run `report.py` yourself and then ask for the review.
+
+**On Windows, run the assistant in Windows itself, not in WSL.** From WSL the scripts can't find a game that is installed in Windows.
+
+**Agents in the cloud can't make reports.** Codex cloud and Copilot's cloud agent work on a copy of the repository, without your game or saves. They can help with the code, and review reports you already have only if you [keep your maps in a private repository](#your-data-stays-yours).
+
+### With ChatGPT or another chat in the browser
+A chat can't run the scripts on your computer, but you can give it the results. Make a report as above, then upload these four files:
+
+- `maps/<map>/factory-history.sqlite`
+- `maps/<map>/factory-notes.md`
+- [`SKILL.md`](.agents/skills/factory-review/SKILL.md) and [`report-data.md`](.agents/skills/factory-review/references/report-data.md) from `.agents/skills/factory-review`
+
+Then ask: "Review my Factorio factory from these files, following SKILL.md. You can't run the project's scripts." The chat needs to be able to run Python on your files. Copy what it says into your notes yourself.
+
+### What it sends
+An assistant reads your reports and notes to do this, so their contents go to the company that runs its AI model. The scripts themselves send nothing anywhere.
 
 ## Your data stays yours
 
@@ -224,7 +251,7 @@ That builds the one-line command, runs the script in each form it has against a 
 |---|---|---|
 | `winget install DEVCOM.Lua` | `brew install lua` | `sudo apt install lua5.4` |
 
-After changing one of the Python scripts, run `py -I scripts/test-example.py`. GitHub runs both tests on Windows, Mac and Linux for every push.
+After changing one of the Python scripts, run `py -I scripts/test-example.py`. After changing the instructions for AI assistants, which [AGENTS.md](AGENTS.md) explains, run `py -I scripts/test-agents.py`. GitHub runs all three tests on Windows, Mac and Linux for every push.
 
 Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform and train stop names, what players carry, and your list of mods.
 

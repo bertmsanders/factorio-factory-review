@@ -1,0 +1,46 @@
+# Factorio factory review
+
+Reviews Factorio 2.1 factories from reports that a script makes from their saves. [README.md](README.md) explains the project to people; this file is for AI coding agents.
+
+Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline and report history. Git ignores `maps/`, because it holds the user's own data.
+
+**Use the `factory-review` skill** to pull, import or review a report, or to track a new map. If it isn't in your list of skills, read [.agents/skills/factory-review/SKILL.md](.agents/skills/factory-review/SKILL.md) and follow it.
+
+## Rules
+- `/c` commands run only in a map's analysis save (named in its `map.json`), a copy made for this. They turn off achievements in the save they run in, for good. `scripts/report.py` avoids this by working on a temporary copy, so prefer it.
+- Respect "Design intent" in the map's `factory-notes.md`. Something that looks like a mistake may be deliberate, so ask before calling it one.
+- Check game facts you aren't sure of against wiki.factorio.com, and say when something is from memory.
+- Keep the user's map data (notes, seeds, coordinates, reports) out of commits, issues and pull requests unless they ask for it to be there.
+
+## Changing the report script
+- Edit `factory-report.lua`, the commented master, and keep its comments up to date. `scripts/build.py` strips the comments and joins it into `factory-report-command.txt`; never edit that file, but do commit it.
+- `prop` and `call` hide fields that don't exist. Check new ones against the installed API docs (`doc-html/runtime-api.json` in the folder the game is installed in) or lua-api.factorio.com, and recheck them all after a game update.
+- Use `--` comments and normal strings. The build refuses `[[ ]]`.
+- `scripts/report.py` runs the whole script as one function inside a temporary mod. Keep it working there too: no `game.player` without a fallback.
+- `mod/` is the installable mod. `scripts/build-mod.py` adds `factory-report.lua` to it as a function that gets `HOST`, which runs each `try` section in a later tick. So code outside a section can't use a section's result, and buildings can disappear between sections.
+- In `mod/control.lua`, `storage` must change the same way on every computer in a multiplayer game. Read the comment at its top first. Raise the version in `mod/info.json` and add to `mod/changelog.txt` when the mod changes.
+- Searching a surface is slow. Get the player's own buildings with `owned(types)`, which shares one search, and add new types to `TYPES`.
+- Reports hold long lists, so round numbers with `short`. Loops over thousands of things work in batches, each in its own `try`.
+- Run `scripts/test.py` after every change, and if Factorio is installed, `scripts/report.py --out test/out/real.json` to try it in the real game. Two mock errors are expected: "no stats for platform in mock" and "Unknown entity type: lightning-attractor".
+- `test/mock-harness.lua` and `example/` hold invented data only. Never copy numbers or coordinates from a real map into them.
+
+## Instructions for AI agents
+Several tools read these, so each thing is written once and the other files only point to it:
+
+| File | Read by |
+|---|---|
+| `AGENTS.md` | Codex, OpenCode, Copilot. The project's rules |
+| `.agents/skills/factory-review/` | Codex, OpenCode, Copilot. The skill |
+| `CLAUDE.md` | Claude Code. Imports `AGENTS.md` |
+| `.claude/skills/factory-review/SKILL.md` | Claude Code. Sends it to the real skill |
+| `.github/copilot-instructions.md` | Copilot where it doesn't read `AGENTS.md`. Sends it there |
+
+- Edit `AGENTS.md` and the skill in `.agents/`, not the pointers. The one exception is the skill's `name` and `description`: tools pick a skill by those, so copy any change to them into `.claude/skills/factory-review/SKILL.md`.
+- Write for any of these tools: say what to do, not which tool's command or button to use.
+- Run `scripts/test-agents.py` after changing any of them.
+
+## Scripts
+- Keep every script in Python 3.9 or later, standard library only, and working on Windows, Mac and Linux. Anything that differs by system (Factorio's folder, the clipboard) goes through `scripts/maps.py`, `scripts/build.py` or `scripts/report.py`.
+- On Windows run them with `py -I`: `python` can open the Microsoft Store instead. On a Mac or Linux use `python3 -I`.
+- A new table or column must also reach databases that already exist: add tables to `SCHEMA` and columns to `ADDED` in `import-report.py`, and let `compare.py` and `show.py` cope with reports that don't have it.
+- Run `scripts/test-example.py` after changing one. If you change `example/make-example.py`, run it and commit the new reports too.
