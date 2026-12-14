@@ -2,12 +2,10 @@
 
 Every check has to stay quiet about a healthy factory and find the fault put into a broken one.
 """
-import contextlib
-import copy
 import http.client
-import io
 import json
 import pathlib
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -281,26 +279,9 @@ def test_page():
     if "/*DATA*/" in text or nasty in text:
         fail("the data wasn't put into the page safely")
 
-    server, address = None, io.StringIO()
-    real = page.http.server.HTTPServer
-
-    class Server(real):
-        def __init__(self, *a):
-            nonlocal server
-            super().__init__(*a)
-            server = self
-    page.http.server.HTTPServer = Server
-    started = threading.Event()
-
-    class Out(io.StringIO):
-        def write(self, s):
-            address.write(s)
-            started.set()
-    with contextlib.redirect_stdout(Out()):
-        thread = threading.Thread(target=page.serve, args=(slug, None, None, False), daemon=True)
-        thread.start()
-        started.wait(10)
-    page.http.server.HTTPServer = real
+    server = page.live(slug)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     port = server.server_address[1]
 
     def ask(method="GET", body=None, **headers):
@@ -308,6 +289,7 @@ def test_page():
         c.request(method, "/", body, headers)
         r = c.getresponse()
         return r.status, r.read().decode("utf-8")
+    spare = socket.create_connection(("127.0.0.1", port))  # says nothing, as browsers do, and must not block the rest
     try:
         same("only this computer can reach it", server.server_address[0], "127.0.0.1")
         status, text = ask()
@@ -323,8 +305,9 @@ def test_page():
         same("accept", ask("POST", body, **{"X-Token": token})[0], 200)
         same("saved", checks.decisions(slug)["accepted"]["no-fuel/nauvis/boiler"]["why"], "a backup")
     finally:
+        spare.close()
         server.shutdown()
-        thread.join(10)
+        server.server_close()
 
 
 if __name__ == "__main__":

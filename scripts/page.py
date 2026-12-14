@@ -14,7 +14,9 @@ import http.server
 import json
 import pathlib
 import secrets
+import socketserver
 import sys
+import threading
 import time
 import webbrowser
 
@@ -93,9 +95,10 @@ def render(data, token=None):
     return TEMPLATE.read_text(encoding="utf-8").replace("/*DATA*/null", text, 1)
 
 
-def serve(slug, sid, earlier, show=True):
-    """A page only this computer can reach, whose buttons save to the map's checks.json."""
+def live(slug, sid=None, earlier=None):
+    """A web server for a page only this computer can reach, whose buttons save to the map's checks.json."""
     token = secrets.token_urlsafe(16)
+    saving = threading.Lock()  # each decision reads the file and writes it back
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def answer(self, code, kind, text):
@@ -141,14 +144,24 @@ def serve(slug, sid, earlier, show=True):
                 return self.answer(400, "text/plain", "bad request")
             try:
                 report, before = analysis.load(slug, sid, earlier)
-                self.answer(200, "text/plain", checks.decide(slug, action, wanted, why.strip()[:500], report, checks.run(report, before)))
+                with saving:
+                    done = checks.decide(slug, action, wanted, why.strip()[:500], report, checks.run(report, before))
+                self.answer(200, "text/plain", done)
             except (checks.Refused, SystemExit) as e:
                 self.answer(409, "text/plain", str(e))
 
         def log_message(self, *_):
             pass
 
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+    # Not http.server.HTTPServer: that looks up this computer's name first, which can take long on a Mac.
+    # Threads, because browsers open spare connections that would keep the others waiting.
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    return server
+
+
+def serve(slug, sid, earlier, show=True):
+    with live(slug, sid, earlier) as server:
         address = f"http://127.0.0.1:{server.server_address[1]}/"
         print(f"{address}  Ctrl+C stops it. Reload the page after a new report.", flush=True)
         if show:
