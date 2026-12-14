@@ -64,8 +64,13 @@ def run(lua, script, *extra):
     patches = nauvis["patches"]["nearest"]
     checks = {
         "where a small group is": (sorted((p["x"], p["count"], p["working"], p["finished"]) for c in nauvis["crafting"] if c["recipe"] == "iron-gear-wheel" for p in c["places"])[0], (10, 1, 1, 900)),
-        # Two inserters on one machine count once, and so does a chest that two machines share.
-        "output chests": ([(o["recipe"], o["machines"], o["capped"], o["held"], o["room"], len(o["chests"])) for o in nauvis["outputs"]], [("iron-gear-wheel", 2, 1, 700, 4700, 1)]),
+        # Two inserters on one machine count once, and so does a chest that two machines share. A machine is
+        # capped only if every inserter to a chest is, whatever else it feeds.
+        "output chests": (sorted((o["recipe"], o["machines"], o["capped"], o["held"], o["room"], o["room_uncapped"], [(c["x"], c["room"], c["capped"]) for c in o["chests"]]) for o in nauvis["outputs"]),
+                          [("iron-gear-wheel", 2, 1, 700, 4700, 4700, [(10, 4700, False)]),
+                           ("plastic-bar", 2, 1, 0, 800, 300, [(20, 300, False), (24, 500, True)]),
+                           ("utility-science-pack", 1, 1, 0, 700, 0, [(28, 700, True)])]),
+        "rounding": (next(c["crafts_per_min_max"] for c in nauvis["crafting"] if c["recipe"] == "utility-science-pack"), 1097 / 256),
         "totals": ((nauvis["totals"]["items"]["iron-plate"], nauvis["totals"]["items"]["speed-module"], nauvis["totals"]["fluids"]["water"]),
                    ({"made": 900, "used": 800}, {"made": 4, "used": 0}, {"made": 12000, "used": 11000})),
         "research that can start": (sorted((t["name"], t.get("units"), t.get("unit_seconds"), t.get("trigger"), len(t["packs"])) for t in report["research"]["tech"]["available"]),
@@ -83,7 +88,7 @@ def run(lua, script, *extra):
         "packs labs could use": (nauvis["labs"]["packs_per_min_max"]["space-science-pack"], 5),
         "research queue": ([(q["name"], q["units"], q["unit_seconds"], q["progress"]) for q in report["research"]["queue_cost"]],
                            [("mining-productivity-3", 1000, 60, 0.42), ("rocket-fuel-productivity", 500, 30, 0.25)]),
-        "power": ([round(nauvis["electric"][0][k]) for k in ("max_production", "demand", "peak_1h", "average_1h")], [240000000, 120000000, 480000000, 264000000]),
+        "power": ([round(nauvis["electric"][0][k]) for k in ("max_production", "demand", "peak_1h", "average_1h")], [240000000, 120000000, 540000000, 324000000]),
         "power satisfaction": (nauvis["electric"][0]["satisfaction"], 0.75),
         "reactors": ([(r["neighbours"], round(r["heat_mw"]), round(r["heat_mw_full"])) for r in nauvis["nuclear"]["reactors"]], [(1, 40, 80), (0, 80, 80)]),
         "requests on the way": (unmet, {"low-density-structure": (36, 10), "processing-unit": (40, 40)}),
@@ -102,6 +107,7 @@ def run(lua, script, *extra):
         # The iron is in two chunks that touch at a corner, one of them mined. The oil is in a part nobody has seen.
         "ore patches": (sorted((p["resource"], p["tiles"], p["chunks"], p["mined_chunks"]) for p in patches), [("copper-ore", 1, 1, 1), ("iron-ore", 3, 2, 1)]),
         "belts": (sorted((b["item"], b["lanes"], b["full_lanes"], b["count"]) for b in nauvis["belts"]["items"]), [("iron-gear-wheel", 1, 0, 1), ("iron-plate", 1, 1, 4)]),
+        "a belt with two qualities": ([(b["item"], b["lanes"], b["full_lanes"], b["count"]) for b in aquilo["belts"]["items"]], [("bioflux", 1, 1, 2)]),
         "only cold planets have heating": ("heating" in nauvis, False),
         "frozen": ((aquilo["heating"]["frozen"], aquilo["heating"]["by_name"]), (1, {"assembling-machine-2": 1})),
         "cold heat pipes": (aquilo["heating"]["heat_pipes"], {"count": 2, "under_30": 1, "min_temp": 15, "max_temp": 500}),
@@ -136,6 +142,14 @@ if run(lua, build.COMMAND) != expected:
     sys.exit("FAILED: the script and the one-liner give different reports")
 if run(lua, build.SOURCE, build.ROOT / "mod" / "queue.lua") != expected:
     sys.exit("FAILED: the installable mod, which works in steps, gives a different report")
+
+# While Steam updates the game there's nothing to run. That has to be an error --every can carry on after.
+os.environ["FACTORIO_FOLDER"] = str(OUT)
+try:
+    report.installation()
+    sys.exit("FAILED: scripts/report.py found a game where there is none")
+except report.Failed:
+    pass
 
 # The temporary mod that scripts/report.py makes: check that it reports exactly once.
 # And check that all the Lua in both mods can be read.

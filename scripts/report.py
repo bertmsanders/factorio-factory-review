@@ -73,7 +73,7 @@ def installation():
     """(program, data folder, game version), read from the log the game wrote the last time it ran."""
     log = maps.factorio_folder() / "factorio-current.log"
     if not log.exists():
-        sys.exit(f"no {log}. Start Factorio once, or set FACTORIO_FOLDER if its folder is somewhere else.")
+        raise Failed(f"no {log}. Start Factorio once, or set FACTORIO_FOLDER if its folder is somewhere else.")
     with open(log, encoding="utf-8", errors="replace") as f:
         head = "".join(line for _, line in zip(range(60), f))
     program = re.search(r'Program arguments: "([^"]+)"', head)
@@ -81,7 +81,7 @@ def installation():
     version = re.search(r"Factorio (\d+\.\d+)\.", head)
     exe = os.environ.get("FACTORIO_EXE") or (program and program.group(1))
     if not (exe and data and version) or not pathlib.Path(exe).is_file():
-        sys.exit(f"can't tell where Factorio is installed from {log}. Start the game once, or set FACTORIO_EXE to the program.")
+        raise Failed(f"can't tell where Factorio is installed from {log}. Start the game once, or set FACTORIO_EXE to the program.")
     return exe, data.group(1), version.group(1)
 
 
@@ -133,9 +133,12 @@ def copy_save(source, target):
     raise Failed(f"couldn't copy {source.name}: it is missing, damaged, or still being written")
 
 
-def make_report(save):
-    """Run the report on a copy of the save. Returns (text of the report, when the save was made)."""
-    exe, data, version = installation()
+def make_report(save, game):
+    """Run the report on a copy of the save. "game" is what installation() returns.
+
+    Returns (text of the report, when the save was made).
+    """
+    exe, data, version = game
     with temporary_folder() as tmp:
         saved = copy_save(save, tmp / "save.zip")
 
@@ -189,13 +192,14 @@ def report_for(slug, save, skip=()):
         options = [p for p in saves() if p.name.lower() == settings["save"].lower() or (seed and is_autosave(p))]
         if not options:
             raise Failed(f"no {settings['save']} in {maps.factorio_folder() / 'saves'}. Fix its name in maps/{slug}/map.json, or use --save")
+    game = installation()  # before the loop, because without it no save will work
     failed = False
     for path in options:
         if (path, path.stat().st_mtime_ns) in skip:
             return None
         print(f"reading {path.name}, saved {when(path)}...", flush=True)
         try:
-            text, saved = make_report(path)
+            text, saved = make_report(path, game)
         except Failed as e:
             if len(options) == 1:
                 raise

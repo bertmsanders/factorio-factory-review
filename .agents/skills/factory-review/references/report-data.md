@@ -13,7 +13,7 @@ Every table has `snapshot_id`; most have `surface` (`nauvis`, `platform-1`, ...)
 | `item_rates` | Made and used per minute, over 10 minutes and 1 hour. `kind` is `item` or `fluid` |
 | `crafting` | Machines grouped by recipe and type: working, starved, output full, every status, missing ingredients, modules, maximum rates, and where one starved example is. `finished`*: crafts those machines have ever finished |
 | `machine_places`* | Where the machines of each `crafting` row are. Up to 6 machines: one row each. More: one row per chunk, with the middle of the chunk as its position |
-| `output_chests`* | What assemblers put into chests, by recipe. `capped`: machines with a condition on them or their inserter. `held` and `room`: how many are in the chests, and how many more fit before the machines stop |
+| `output_chests`* | What assemblers put into chests, by recipe. `capped`: machines with a condition on them, or on every inserter that fills a chest from them. They may also feed belts or other machines. `held` and `room`: how many are in all the chests, and how many more fit. `room_uncapped`*: the same for the chests that a machine without a condition fills, so how many more those make. Empty for reports made before mod version 0.3.1 |
 | `item_totals`* | Made and used since the start of the game. Subtract two snapshots for exact averages |
 | `labs` | Lab statuses, missing packs, packs the current research needs. *Modules and slots, and the most units and packs a minute the labs could use |
 | `research_queue`* | Units, time and packs for each research in the queue, and how far it is |
@@ -29,7 +29,7 @@ Every table has `snapshot_id`; most have `surface` (`nauvis`, `platform-1`, ...)
 | `built`*, `combat`* | Buildings placed and removed; enemies killed and buildings lost. Totals since the start, and the last hour |
 | `pollution_sources`* | Pollution made by type of building, and what absorbed it |
 | `entities` | Count and status of everything else: turbines, inserters, turrets, roboports, beacons |
-| `nuclear` | Reactors, exchangers, turbines and the plant's limit. *`heat_full_mw`: heat with every reactor burning. Detail in `data_json` |
+| `nuclear` | Reactors, exchangers, turbines and the plant's limit. *`heat_full_mw`: heat with every reactor burning. Heating towers aren't in it: see `entities`. Detail in `data_json` |
 | `robot_networks`, `robot_network_contents` | Robots total and idle, *charging and waiting to charge, and stock in each network |
 | `storage_contents` | Landing pad and platform hubs |
 | `reserves` | Plain chests, which robots can't see (e.g. silo reserves) |
@@ -88,11 +88,12 @@ SELECT snapshot_id, prod_10m, cons_10m, prod_1h, cons_1h FROM item_rates WHERE i
 - **10 minutes or 1 hour:** use 10-minute rates for "now" and 1-hour rates for anything that runs in bursts, such as fuel cells. If the two differ a lot, something changed recently.
 - **Status is one moment.** A machine counted as starved may only be between deliveries. Check it against the rates, or against the real use that `compare.py` prints, before calling it a problem.
 - **`crafts_per_min_max` counts crafts, not items, and leaves out productivity.** Use `max_out_json` for items. Chemical science, for example, makes 2 packs per craft.
-- **Finished crafts include the extra ones from productivity,** so divide by the maximum with productivity in it, as the query above does. A machine that changed recipe takes its count with it, so `compare.py` skips groups whose number of machines changed.
+- **Finished crafts include the extra ones from productivity,** so divide by the maximum with productivity in it, as the query above does. A machine that changed recipe takes its count with it, so `compare.py` skips groups where a machine was added, removed or moved. The query above only checks their number.
 - **`avg_productivity` includes research** that makes a recipe more productive, such as steel. Reports made before mod version 0.2.1 leave it out: steel's `max_out_json` is too low there, and its real use too high.
 - **A group can hide a split.** Two blocks with the same recipe and machine are one row in `crafting`. `machine_places` tells them apart, and `compare.py` lists groups where some machines do far more than others.
-- **No condition doesn't mean no limit.** An assembler also stops when its output chest is full: see `room` in `output_chests`. And a condition doesn't mean a low limit, so check its number.
-- **Who used a material is worked out from finished crafts,** in `compare.py`. Machines built, removed or switched to another recipe between the reports can be missing from it.
+- **No condition doesn't mean no limit.** An assembler also stops when its output chest is full: see `room_uncapped` in `output_chests`. And a condition doesn't mean a low limit, so check its number.
+- **Who used a material is worked out from finished crafts,** in `compare.py`. It leaves out machines that were built, removed, upgraded or given another recipe between the reports, and lists them under the table. A recipe with machines in that list used more than it says.
+- **Reports made before mod version 0.3.1 miss a few things.** Requests ignore the multiplier of their group, the power peak leaves out buildings above normal quality, heating towers count as nuclear reactors, and an assembler counts as capped if just one of its inserters is.
 - **`missing_json` is a count of machines** short of each ingredient, not an amount.
 - **`heat_mw` is low between fuel cells,** because a reactor's neighbour bonus only counts while its neighbours burn. Use `heat_full_mw` for what the plant can do. `limit_mw` uses that too.
 - **The oldest point of `production_history` is only partly covered** when the game is younger than the window, so it reads low. Points are averages, so a short stop shows as a dip.

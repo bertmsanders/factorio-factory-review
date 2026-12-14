@@ -18,8 +18,8 @@
 --   1. Setup and helpers
 --   2. Game, research, rocket launches and players
 --   3. One pass over each surface (planet or platform), in sections:
---        pollution, evolution, platform, ship, crafting, mining, ore, defense,
---        combat, built, patches, buildings (damage, belts, frozen), other, tanks,
+--        pollution, evolution, platform, ship, crafting, outputs, mining, ore,
+--        defense, combat, built, patches, buildings (damage, belts, frozen), other, tanks,
 --        nuclear, accumulators, electric, logistics, labs, storage, silos, trains,
 --        spoilage, circuit, combinators, requests, reserves,
 --        items (with quality and history), fluids
@@ -93,11 +93,12 @@ end
 
 -- Rounds a number for the parts of the report that hold many. The game writes 49.9 as
 -- 49.89999999999999857891452847979962825775146484375, but a multiple of 1/16 stays short.
+-- Small numbers get finer steps, so that a rate of one an hour isn't lost.
 local function short(x)
   if x >= 1000 then
     return math.floor(x + 0.5)
   end
-  local n = x < 10 and 256 or 16
+  local n = x < 1 and 4096 or x < 10 and 256 or 16
   return math.floor(x * n + 0.5) / n
 end
 
@@ -219,7 +220,8 @@ local function missing(e, rp)
   return out
 end
 
--- Logistic requests of a chest, landing pad or platform hub.
+-- Logistic requests of a chest, landing pad or platform hub. A section has a multiplier,
+-- which the game applies to every amount in it.
 local function sections(e)
   local ok, ls = call(e, "get_logistic_sections")
   if not ok or not ls then
@@ -228,6 +230,7 @@ local function sections(e)
   local out = {}
   for _, sec in pairs(ls.sections) do
     local T = {active = prop(sec, "active"), group = prop(sec, "group"), filters = {}}
+    local times = prop(sec, "multiplier") or 1
     for _, f in pairs(prop(sec, "filters") or {}) do
       -- A filter is either a plain name or {name, quality}.
       local v = f.value
@@ -236,8 +239,8 @@ local function sections(e)
         table.insert(T.filters, {
           name = nm,
           quality = type(v) == "table" and qstr(v.quality) or "normal",
-          min = f.min,
-          max = f.max,
+          min = f.min and short(f.min * times),
+          max = f.max and short(f.max * times),
         })
       end
     end
@@ -299,8 +302,10 @@ end
 
 -- One production statistic.
 --   cat   "input" = made, "output" = used (for power, "input" = consumed)
---   cnt   true = total over the window, false = rate per tick
---   useq  true = add up all qualities
+--   cnt   true = total over the window, false = rate: per tick for power, per minute for
+--         everything else
+--   n     a name, or {name, quality}. A plain name counts normal quality only
+--   useq  true = add up all qualities of a plain name
 --   at    optional: one of the window's 300 samples, 1 = the latest
 local function flow(st, n, cat, prec, cnt, useq, at)
   if useq then
@@ -351,10 +356,10 @@ local function statsdump(st, useq)
     -- An hour's total / 60 and ten minutes' total / 10 both give a rate per minute.
     if p60 > 0 or c60 > 0 then
       out[n] = {
-        prod_1h = p60 / 60,
-        cons_1h = c60 / 60,
-        prod_10m = flow(st, n, "input", FP.ten_minutes, true, useq) / 10,
-        cons_10m = flow(st, n, "output", FP.ten_minutes, true, useq) / 10,
+        prod_1h = short(p60 / 60),
+        cons_1h = short(c60 / 60),
+        prod_10m = short(flow(st, n, "input", FP.ten_minutes, true, useq) / 10),
+        cons_10m = short(flow(st, n, "output", FP.ten_minutes, true, useq) / 10),
       }
     end
   end
@@ -984,6 +989,17 @@ for _, s in pairs(game.surfaces) do
           end
         end
 
+        -- Round what is left, now that nothing more is worked out from it.
+        g.avg_productivity = short(g.avg_productivity)
+        g.avg_beacons = short(g.avg_beacons)
+        g.speed_sum = short(g.speed_sum)
+        g.crafts_per_min_max = g.crafts_per_min_max and short(g.crafts_per_min_max)
+        for _, side in pairs({"in_per_min_max", "out_per_min_max"}) do
+          for nm, v in pairs(g[side] or {}) do
+            g[side][nm] = short(v)
+          end
+        end
+
         -- A small group lists every machine. A big one lists chunks, with the middle of each as
         -- the position. Two blocks that make the same thing can then be told apart.
         g.places = g.single
@@ -1008,51 +1024,80 @@ for _, s in pairs(game.surfaces) do
     end)
 
     -- [outputs] the chests that assemblers are emptied into. A machine without a condition
-    -- stops by itself once its chest is full, so "room" is how many more it will make.
+    -- stops by itself once its chest is full, so "room_uncapped" is how many more those make.
+    -- A machine counts as capped if it has a condition, or if every inserter that puts its
+    -- products in a chest does. It may also feed a belt or another machine; that isn't counted.
     try(s.name .. "/outputs", function()
-      local O, seen = {}, {}
       local function controlled(e)
         local okc, cb = call(e, "get_control_behavior")
         return okc and cb and (prop(cb, "connect_to_logistic_network") or prop(cb, "circuit_enable_disable")) and true or false
       end
+
+      -- First every machine with all the chests it fills: one inserter without a condition is
+      -- enough to keep it going.
+      local M = {}
       for _, e in pairs(owned("inserter")) do
         local m, c = prop(e, "pickup_target"), prop(e, "drop_target")
         local ct = m and c and prop(m, "type") == "assembling-machine" and prop(c, "type")
         if ct == "logistic-container" or ct == "container" then
-          local okr, rec = call(m, "get_recipe")
-          local rp = okr and rec and prop(prototypes.recipe, rec.name)
-
-          -- The first product that is an item. Fluids don't go into chests.
-          local item = nil
-          for _, p in pairs(rp and rp.products or {}) do
-            item = item or (p.type == "item" and p.name or nil)
+          local g = M[m.unit_number]
+          if not g then
+            g = {machine = m, own = controlled(m), capped = true, into = {}}
+            M[m.unit_number] = g
           end
+          local free = not g.own and not controlled(e)
+          if free then
+            g.capped = false
+          end
+          table.insert(g.into, {chest = c, free = free})
+        end
+      end
+
+      local O, seen = {}, {}
+      for _, k in pairs(M) do
+        local okr, rec = call(k.machine, "get_recipe")
+        local rp = okr and rec and prop(prototypes.recipe, rec.name)
+
+        -- The first product that is an item. Fluids don't go into chests.
+        local item = nil
+        for _, p in pairs(rp and rp.products or {}) do
+          item = item or (p.type == "item" and p.name or nil)
+        end
+        local counted = false
+        for _, to in pairs(item and k.into or {}) do
+          local c = to.chest
           local oki, inv = call(c, "get_inventory", INV.chest)
-          if item and oki and inv then
+          if oki and inv then
             local g = O[rec.name]
             if not g then
-              g = {recipe = rec.name, item = item, machines = 0, capped = 0, held = 0, room = 0, chests = {}}
+              g = {recipe = rec.name, item = item, machines = 0, capped = 0, held = 0, room = 0, room_uncapped = 0, chests = {}}
               O[rec.name] = g
             end
-
-            -- Two inserters can empty one machine, and two machines can share a chest.
-            local mk, ck = "m" .. m.unit_number, rec.name .. c.unit_number
-            if not seen[mk] then
-              seen[mk] = true
+            if not counted then
+              counted = true
               g.machines = g.machines + 1
-              if controlled(m) or controlled(e) then
-                g.capped = g.capped + 1
-              end
+              g.capped = g.capped + (k.capped and 1 or 0)
             end
-            if not seen[ck] then
-              seen[ck] = true
+
+            -- Two inserters can fill one chest, and so can two machines. One without a condition
+            -- is enough for the chest to fill up. The position is that of a machine.
+            local ck = rec.name .. c.unit_number
+            local at = seen[ck]
+            if not at then
               local okn, n = call(inv, "get_insertable_count", item)
-              local held, room = contents(inv)[item] or 0, okn and n or 0
-              g.held = g.held + held
-              g.room = g.room + room
-              if #g.chests < 12 then
-                table.insert(g.chests, {x = math.floor(m.position.x), y = math.floor(m.position.y), held = held, room = room})
-              end
+              at = {held = contents(inv)[item] or 0, room = okn and n or 0, capped = true}
+              seen[ck] = at
+              g.held = g.held + at.held
+              g.room = g.room + at.room
+              table.insert(g.chests, at)
+            end
+            if not at.x or (at.capped and to.free) then
+              at.x = math.floor(k.machine.position.x)
+              at.y = math.floor(k.machine.position.y)
+            end
+            if at.capped and to.free then
+              at.capped = false
+              g.room_uncapped = g.room_uncapped + at.room
             end
           end
         end
@@ -1060,6 +1105,16 @@ for _, s in pairs(game.surfaces) do
       if next(O) then
         S.outputs = {}
         for _, g in pairs(O) do
+          -- At most 12 chests: those without a condition first, the fullest of them first.
+          table.sort(g.chests, function(p, q)
+            if p.capped ~= q.capped then
+              return q.capped
+            end
+            return p.room < q.room
+          end)
+          for i = #g.chests, 13, -1 do
+            g.chests[i] = nil
+          end
           table.insert(S.outputs, g)
         end
       end
@@ -1404,19 +1459,21 @@ for _, s in pairs(game.surfaces) do
         for lane = 1, 2 do
           local line = e.get_transport_line(lane)
           local n = #line
-          for _, it in pairs(n > 0 and line.get_contents() or {}) do
-            local key = it.name .. "|" .. e.name
+
+          -- The game lists each quality by itself, so add them up first.
+          for name, count in pairs(n > 0 and contents(line) or {}) do
+            local key = name .. "|" .. e.name
             local g = B.items[key]
             if not g then
-              g = {item = it.name, belt = e.name, lanes = 0, full_lanes = 0, count = 0}
+              g = {item = name, belt = e.name, lanes = 0, full_lanes = 0, count = 0}
               B.items[key] = g
             end
             g.lanes = g.lanes + 1
             g.full_lanes = g.full_lanes + (n >= 4 and 1 or 0)
-            g.count = g.count + it.count
-            if spoils(it.name) then
+            g.count = g.count + count
+            if spoils(name) then
               for _, d in pairs(line.get_detailed_contents()) do
-                if d.stack.name == it.name then
+                if d.stack.name == name then
                   addspoil(SPOIL, d.stack, "belt")
                 end
               end
@@ -1574,8 +1631,16 @@ for _, s in pairs(game.surfaces) do
 
     -- [nuclear] reactors, exchangers, heat pipes and turbines, and the weakest link.
     try(s.name .. "/nuclear", function()
-      local okR, rs = pcall(owned, "reactor")
-      if not okR or #rs == 0 then
+      -- To the game a heating tower is a reactor too, but one that burns ordinary fuel. Those are
+      -- left out here. "other" counts them, with their status.
+      local rs = {}
+      for _, e in pairs(owned("reactor")) do
+        local bp = prop(prop(e, "prototype"), "burner_prototype")
+        if not prop(bp and prop(bp, "fuel_categories"), "chemical") then
+          table.insert(rs, e)
+        end
+      end
+      if #rs == 0 then
         return
       end
 
@@ -1777,14 +1842,14 @@ for _, s in pairs(game.surfaces) do
         for n in pairs(st.input_counts) do
           local v = flow(st, n, "input", FP.one_minute, false, true) * 60
           if v > 0 then
-            N.input[n] = v
+            N.input[n] = short(v)
             N.input_total = N.input_total + v
           end
         end
         for n in pairs(st.output_counts) do
           local v = flow(st, n, "output", FP.one_minute, false, true) * 60
           if v > 0 then
-            N.output[n] = v
+            N.output[n] = short(v)
             N.output_total = N.output_total + v
           end
         end
@@ -1804,15 +1869,22 @@ for _, s in pairs(game.surfaces) do
           end
 
           -- The highest and the average use in the last hour, from 12-second averages. In its
-          -- own step, because it takes 300 readings for each type of building.
+          -- own step, because it takes 300 readings for each type of building and quality.
           try(s.name .. "/electric", function()
             if not p.valid then
               return
             end
             local sum, peak, all = {}, 0, 0
-            for n in pairs(N.input) do
-              for i = 1, 300 do
-                sum[i] = (sum[i] or 0) + flow(st, n, "input", FP.one_hour, false, false, i)
+            for q, names in pairs(st.input_quality_counts) do
+              for n in pairs(names) do
+                local one = {name = n, quality = q}
+
+                -- Skip what used nothing all hour, but not what is only off right now.
+                if flow(st, one, "input", FP.one_hour, true) > 0 then
+                  for i = 1, 300 do
+                    sum[i] = (sum[i] or 0) + flow(st, one, "input", FP.one_hour, false, false, i)
+                  end
+                end
               end
             end
             for _, v in ipairs(sum) do

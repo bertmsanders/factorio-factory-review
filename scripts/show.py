@@ -7,6 +7,8 @@ slug = maps.choose(maps.take_option(args, "--map"))
 surface = maps.take_option(args, "--surface") or "nauvis"
 db = sqlite3.connect(maps.database(slug))
 ids = [r[0] for r in db.execute("select id from snapshots order by id")]
+if len(args) > 1 or not all(x.isdigit() for x in args):
+    sys.exit(__doc__)
 sid = int(args[0]) if args else ids[-1]
 if sid not in ids:
     sys.exit(f"{slug} has snapshots {ids}")
@@ -48,13 +50,17 @@ def part(x, key): return x.get(key) or {}  # the game writes an empty table as [
 print("=== research queue: time left at the last hour's rate")
 L = part(S, "labs")
 now = part(L, "packs_per_min_max")
+# A biolab uses less than one pack for a unit. That goes for every research, so work it out from the current one.
+share = 1
+for q in raw["research"].get("queue_cost") or []:
+    for pack, n in (q["packs"] or {}).items():
+        if q["name"] == raw["research"].get("current") and now.get(pack) and n: share = now[pack] / L["units_per_min_max"] / n
 for q in raw["research"].get("queue_cost") or []:
     left, slowest = q["units"] * (1 - q["progress"]), (0, None)
     for pack, n in (q["packs"] or {}).items():
         rate = [db.execute(f"select sum({c}) from item_rates where snapshot_id=? and kind='item' and item=?", (sid, pack)).fetchone()[0] or 0 for c in ("cons_1h", "prod_1h")]
         rate = rate[0] or rate[1]  # a pack the current research doesn't use: go by what is made
-        # A biolab uses less than one pack for a unit, and lab productivity gives more research for it.
-        share = now[pack] / L["units_per_min_max"] / n if pack in now and q["name"] == raw["research"].get("current") else 1
+        # Lab productivity gives more research for a pack.
         hours = left * n * share / (1 + L.get("avg_productivity", 0)) / rate / 60 if rate else float("inf")
         slowest = max(slowest, (hours, pack), key=lambda x: x[0])
     print(f"{q['name']} level {q['level']}: {left:.0f} units left, " + (f"{slowest[0]:.1f} h, set by {slowest[1]}" if slowest[0] < float("inf") else f"no {slowest[1]} made or used in the last hour"))
@@ -76,10 +82,15 @@ for x in sorted(S.get("tank_groups") or [], key=lambda x: (x["fluid"], -x["tanks
     where = f"{x['x1']},{x['y1']}" + (f" to {x['x2']},{x['y2']}" if x["tanks"] > 1 else "")
     print(f"  {x['fluid']}: {x['tanks']} joined at {where}, {x['amount'] / x['capacity'] if x['capacity'] else 0:.0%} full" + (", feeds " + ", ".join(f"{n} {k}" for k, n in x["feeds"].items()) if x["feeds"] else ""))
 print("=== output chests: machines without a condition, and how many more they make before the chest is full")
-for x in sorted(S.get("outputs") or [], key=lambda x: x["room"]):
+# Reports made before "room_uncapped" was added only have the room in all the chests together.
+for x in sorted(S.get("outputs") or [], key=lambda x: x.get("room_uncapped", x["room"])):
     if x["capped"] < x["machines"]:
-        print(f"{x['recipe']:28s} {x['machines'] - x['capped']} of {x['machines']} machines, {x['held']} held, " + (f"room for {x['room']}" if x["room"] else "full, so stopped")
-              + "  " + " ".join(f"({c['x']},{c['y']}: {c['room']})" for c in x["chests"][:6]))
+        room, chests = x.get("room_uncapped"), [c for c in x["chests"] if not c.get("capped")]
+        if room is None: room, chests = (None, []) if x["capped"] else (x["room"], chests)
+        print(f"{x['recipe']:28s} {x['machines'] - x['capped']} of {x['machines']} machines, "
+              + (f"room for {x['room']}, but that includes the machines with a condition" if room is None
+                 else f"room for {room}" if room else "full, so stopped")
+              + f", {x['held']} held" + (f" by all {x['machines']}" if x["capped"] else "") + "  " + " ".join(f"({c['x']},{c['y']}: {c['room']})" for c in chests[:6]))
 print("=== where the machines are: x,y and how many of them work. A position is the middle of a chunk when there are more than 6")
 for c in S.get("crafting") or []:
     if c.get("places"): print(f"{c['recipe']:28s} {c['machine']:22s} " + "  ".join(f"{x['x']},{x['y']}" + (f" {x['working']}/{x['count']}" if x["count"] > 1 else " working" if x["working"] else "") for x in c["places"]))

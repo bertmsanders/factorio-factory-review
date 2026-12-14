@@ -218,6 +218,7 @@ ADDED = {
     "robot_networks": ["charging INTEGER", "waiting_to_charge INTEGER", "longest_queue_json TEXT"],
     "unmet_requests": ["on_the_way INTEGER"],
     "nuclear": ["heat_full_mw REAL"],
+    "output_chests": ["room_uncapped INTEGER"],
 }
 
 STARVED = ("item_ingredient_shortage", "no_ingredients", "fluid_ingredient_shortage")
@@ -439,7 +440,7 @@ def main():
             for item, v in d(d(S.get("totals")).get(kind)).items():
                 insert(db, "item_totals", sid, sn, kind[:-1], item, v.get("made"), v.get("used"))
         for x in lst(S.get("outputs")):
-            insert(db, "output_chests", sid, sn, x.get("recipe"), x.get("item"), x.get("machines"), x.get("capped"), x.get("held"), x.get("room"), json.dumps(lst(x.get("chests"))))
+            insert(db, "output_chests", sid, sn, x.get("recipe"), x.get("item"), x.get("machines"), x.get("capped"), x.get("held"), x.get("room"), json.dumps(lst(x.get("chests"))), x.get("room_uncapped"))
         for x in lst(S.get("tank_groups")):
             insert(db, "tank_groups", sid, sn, x.get("fluid"), x.get("tanks"), x.get("amount"), x.get("capacity"), x.get("x1"), x.get("y1"), x.get("x2"), x.get("y2"), js(x.get("feeds")))
         for x in lst(d(S.get("defense")).get("turret_areas")):

@@ -6,14 +6,17 @@ args = sys.argv[1:]
 slug = maps.choose(maps.take_option(args, "--map"))
 surface = maps.take_option(args, "--surface") or "nauvis"
 db = sqlite3.connect(maps.database(slug))
-ids = [r[0] for r in db.execute("select id from snapshots order by id")]
+ids = [r[0] for r in db.execute("select id from snapshots order by game_tick")]  # an older save can be imported later
 if not args and len(ids) < 2:
     sys.exit(f"{slug} has only one snapshot, so there is nothing to compare. Use scripts/show.py")
 if len(args) not in (0, 2) or not all(x.isdigit() for x in args):
     sys.exit(__doc__)
 a, b = (int(args[0]), int(args[1])) if args else ids[-2:]
 if a not in ids or b not in ids:
-    sys.exit(f"{slug} has snapshots {ids}")
+    sys.exit(f"{slug} has snapshots {sorted(ids)}")
+if a == b:
+    sys.exit("Those are the same snapshot. Give two different ones")
+a, b = sorted((a, b), key=ids.index)  # the earliest in the game first
 print(f"{slug}: comparing snapshot {a} -> {b} on {surface}")
 def rates(sid, kind="item"):
     return {r[0]: r[1:] for r in db.execute("select item, prod_10m, cons_10m, prod_1h, cons_1h from item_rates where snapshot_id=? and surface=? and kind=?", (sid, surface, kind))}
@@ -88,19 +91,30 @@ for sid, S in ((a, FA), (b, FB)):
         sys.exit()
 minutes = (RB["game"]["tick"] - RA["game"]["tick"]) / 3600
 print(f"=== real use in the {minutes:.0f} minutes between the two: share of the most they could make. Machines that made nothing aren't listed")
+def places(S): return {(c["recipe"], named(c["machine"], c["machine_quality"])): {(x["x"], x["y"], x["count"]): x["finished"] for x in c["places"]} for c in S.get("crafting") or [] if c.get("places")}
 def finished(S): return {(c["recipe"], named(c["machine"], c["machine_quality"])): c for c in S.get("crafting") or [] if c.get("finished") is not None}
-DA, DB = finished(FA), finished(FB)
+DA, DB, PA, PB = finished(FA), finished(FB), places(FA), places(FB)
+def worked(k):
+    """Crafts a group finished between the two, and how many of its machines that covers.
+
+    A machine keeps its count for life, also when it gets another recipe or is upgraded. So only compare
+    the ones that were there both times: by place, or the whole group if a report doesn't have places.
+    """
+    if k not in DA or k not in DB: return 0, 0
+    if k in PA and k in PB: done = {at: n - PA[k][at] for at, n in PB[k].items() if at in PA[k]}
+    else: done = {(0, 0, DB[k]["count"]): DB[k]["finished"] - DA[k]["finished"]} if DA[k]["count"] == DB[k]["count"] else {}
+    done = {at: n for at, n in done.items() if n >= 0}  # less than before: another machine stands there now
+    return sum(done.values()), sum(at[2] for at in done)
 use = []
 for k, c in DB.items():
-    # Only where the same number of machines kept the recipe. Finished crafts include the extra ones from productivity.
-    crafts = c["finished"] - DA[k]["finished"] if k in DA and DA[k]["count"] == c["count"] else -1
+    # Only where all the machines kept the recipe. Finished crafts include the extra ones from productivity.
+    crafts, covered = worked(k)
+    if covered < c["count"]: continue
     most = (c.get("crafts_per_min_max") or 0) * (1 + c["avg_productivity"]) * minutes
     if crafts > 0 and most > 0:
         use.append((crafts / most, k, c["count"]))
 for share, k, n in sorted(use, reverse=True): print(f"{k[0]:28s} {k[1]:22s} n={n:<4d} {share:5.0%}")
 
-def places(S): return {(c["recipe"], named(c["machine"], c["machine_quality"])): {(x["x"], x["y"], x["count"]): x["finished"] for x in c["places"]} for c in S.get("crafting") or [] if c.get("places")}
-PA, PB = places(FA), places(FB)
 if PA and PB:
     print("=== the same machines doing very different amounts of work: share of the crafts, by place")
     for k in sorted(PB):
@@ -122,7 +136,7 @@ def needs(c): return {i: n / c["crafts_per_min_max"] for i, n in (c.get("in_per_
 def users(item):
     use = {}
     for k, c in DB.items():
-        crafts = c["finished"] - DA.get(k, {}).get("finished", 0)
+        crafts = worked(k)[0]
         if crafts > 0 and needs(c).get(item): use[k[0]] = use.get(k[0], 0) + crafts / (1 + c["avg_productivity"]) * needs(c)[item] / minutes
     return use
 def cost(item, raw, above=()):
@@ -148,6 +162,12 @@ if minutes > 0:
         if use:
             all_used = sum(n for _, n in use)
             print(f"{item:18s} {all_used:7.0f}  " + "  ".join(f"{k} {n:.0f} ({n / all_used:.0%})" for k, n in use[:8] if n / all_used >= 0.01))
+    # Machines that were built, removed, upgraded or given another recipe. What they used isn't known.
+    unsure = {}
+    for k in set(DA) | set(DB):
+        most = max(D[k]["count"] for D in (DA, DB) if k in D)
+        if worked(k)[1] < most and set(needs(DB.get(k) or DA[k])) & set(RAW): unsure[k] = most - worked(k)[1]
+    if unsure: print("not counted, because the machines changed: " + ", ".join(f"{k[0]} ({n} {k[1]})" for k, n in sorted(unsure.items())))
     print("=== what piled up in the robot networks, and the raw materials in it per minute")
     def stored(S):
         t = {}
@@ -163,7 +183,9 @@ if minutes > 0:
             if max(raws.values()) >= 5: pile.append((sum(raws.values()), i, gain, raws))
     for _, i, gain, raws in sorted(pile, reverse=True)[:20]:
         x = OUT.get(i)
-        limit = "" if not x else f"  {x['capped']} of {x['machines']} machines have a condition, room in their chests for {x['room']}"
+        limit = "" if not x else f"  {x['capped']} of {x['machines']} machines have a condition"
+        # Older reports only have the room in all the chests together.
+        if x and x["capped"] < x["machines"] and ("room_uncapped" in x or not x["capped"]): limit += f", room in the chests of the others for {x.get('room_uncapped', x['room'])}"
         print(f"{i:26s} +{gain} to {OB[i]}: " + ", ".join(f"{r} {n:.0f}" for r, n in raws.items() if n >= 1) + limit)
 print("=== tanks: share full")
 TA, TB = ({x["fluid"]: x for x in S.get("tanks") or []} for S in (FA, FB))

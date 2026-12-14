@@ -110,10 +110,10 @@ def report(hours, progress, crafting, items, labs, stock, engines_waiting, megaw
             "tank_groups": [{"fluid": "petroleum-gas", "tanks": 2, "amount": tank, "capacity": 50000, "x1": 180, "y1": 60, "x2": 183, "y2": 60, "feeds": {}}],
             # The gears have no condition, so they pile up until the chest is full.
             "outputs": [
-                {"recipe": "engine-unit", "item": "engine-unit", "machines": 1, "capped": 1, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0),
-                 "chests": [{"x": 122, "y": 80, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0)}]},
-                {"recipe": "iron-gear-wheel", "item": "iron-gear-wheel", "machines": 1, "capped": 0, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"],
-                 "chests": [{"x": 104, "y": 80, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"]}]}],
+                {"recipe": "engine-unit", "item": "engine-unit", "machines": 1, "capped": 1, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0), "room_uncapped": 0,
+                 "chests": [{"x": 122, "y": 80, "held": stock.get("engine-unit", 0), "room": 2400 - stock.get("engine-unit", 0), "capped": True}]},
+                {"recipe": "iron-gear-wheel", "item": "iron-gear-wheel", "machines": 1, "capped": 0, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"], "room_uncapped": 4800 - stock["iron-gear-wheel"],
+                 "chests": [{"x": 104, "y": 80, "held": stock["iron-gear-wheel"], "room": 4800 - stock["iron-gear-wheel"], "capped": False}]}],
             "history": {"note": "items made per minute, latest first. 5h = one point per 5 hours, and so on", "items": history(hours, items)},
             "built": {"assembling-machine-2": {"built": sum(c["count"] for c in crafting if c["machine"] == "assembling-machine-2") + 3, "removed": 3},
                       "inserter": {"built": 160 if engines_waiting else 168, "removed": 12}},
@@ -152,21 +152,20 @@ def history(hours, items):
 
 
 def add_finished(reports):
-    """Crafts finished so far: what the working machines make in 20 hours, and in the 2 hours after."""
+    """Where the machines are, and what each has finished: 20 hours of work, and 2 hours more.
+
+    Each recipe has a row, with a machine every 4 tiles. The first ones do the work.
+    """
     total = {}
     for data, hours in zip(reports.values(), (20, 2)):
-        for group in data["surfaces"][0]["crafting"]:
-            crafts = group["crafts_per_min_max"] * group["status"].get("working", 0) / group["count"] * hours * 60
-            total[group["recipe"]] = group["finished"] = total.get(group["recipe"], 0) + round(crafts)
-
-
-def add_places(reports):
-    """Where the machines are: a row for each recipe, one machine every 4 tiles. The first ones do the work."""
-    for data in reports.values():
         for row, group in enumerate(data["surfaces"][0]["crafting"]):
             working = group["status"].get("working", 0)
-            group["places"] = [{"x": 100 + 4 * i, "y": 8 * row, "count": 1, "working": int(i < working),
-                                "finished": group["finished"] // group["count"]} for i in range(group["count"])]
+            crafts = round(group["crafts_per_min_max"] / group["count"] * hours * 60)
+            group["places"] = []
+            for i in range(group["count"]):
+                total[row, i] = total.get((row, i), 0) + (crafts if i < working else 0)
+                group["places"].append({"x": 100 + 4 * i, "y": 8 * row, "count": 1, "working": int(i < working), "finished": total[row, i]})
+            group["finished"] = sum(p["finished"] for p in group["places"])
 
 
 def add_totals(reports):
@@ -240,7 +239,6 @@ REPORTS = {
         {"steel-plate": 760, "advanced-circuit": 260, "engine-unit": 45, "iron-plate": 1150, "iron-gear-wheel": 3600}, False, 11, 23000),
 }
 add_finished(REPORTS)
-add_places(REPORTS)
 add_totals(REPORTS)
 
 

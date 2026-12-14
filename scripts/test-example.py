@@ -99,7 +99,9 @@ def main():
             "=== real use in the 120 minutes", "chemical-science-pack assembling-machine-2 n=4 100%",
             "petroleum-gas 82% of 50000 -> 46% of 50000", "2 network 1: 11.0 of 12.6, 100% met, peak 11.4",
             "chemical-science-pack made 15.0 used 15.0", "petroleum-gas made 562.5", "iron-gear-wheel 180 (",
-            "iron-gear-wheel +3000 to 3600: iron-plate 50 0 of 1 machines have a condition, room in their chests for 1200",
+            "iron-gear-wheel +3000 to 3600: iron-plate 50 0 of 1 machines have a condition, room in the chests of the others for 1200",
+            # Two of the engine machines are new, so what they made and used isn't counted.
+            "steel-plate 9 engine-unit 9 (100%)", "because the machines changed: engine-unit (2 assembling-machine-2) ===",
             "416,96: 30", "2 no modules in 20 slots, 20 units", "assembling-machine-2 built 2", "small-biter killed 35", "rockets launched 0 -> 0",
         ])
         run("scripts/compare.py", "1", "2", "--map", "example", "--surface", "vulcanus", expect="on vulcanus")
@@ -108,11 +110,14 @@ def main():
             "chemical-science-pack 1h: 8.8 8.4 8 ", "petroleum-gas 23000 of 50000 in 2 tank(s)", "copper-ore 2500000 at -240,180, 349 tiles",
             "crude-oil 500% at 500,400", "if steam < 2000 then signal-A = 1 (low steam)", "electric-mining-drill 13000", "77 of 80 slots empty",
             "advanced-oil-processing level 1: 75 units, 4 min", "low-density-structure level 1: 520 units, 26 min", "steam-power: not with packs, but by craft item",
-            "petroleum-gas: 2 joined at 180,60 to 183,60, 46% full", "iron-gear-wheel 1 of 1 machines, 3600 held, room for 1200 (104,80: 1200)",
+            "petroleum-gas: 2 joined at 180,60 to 183,60, 46% full", "iron-gear-wheel 1 of 1 machines, room for 1200, 3600 held (104,80: 1200)",
             "416,96: 230 by 6 turret(s)", "wears modular-armor with {'solar-panel-equipment': 8"])
         run("scripts/show.py", "1", "--map", "example", expect="example snapshot 1")
 
         run("scripts/compare.py", "1", expect="Usage:", fails=True)
+        run("scripts/compare.py", "2", "2", expect="the same snapshot", fails=True)
+        run("scripts/compare.py", "2", "1", expect="comparing snapshot 1 -> 2")
+        run("scripts/show.py", "latest", expect="Usage:", fails=True)
 
         # A report from another map must not get into this one.
         other = copy / "example" / "other.json"
@@ -254,6 +259,31 @@ def main():
         if found != [(9, 4), ("petroleum-gas",)]:
             sys.exit(f"FAILED: the importer didn't bring an old history up to date: {found}")
         run("scripts/compare.py", "--map", "old", expect=["chemical-science-pack prod 9.0 -> 15.0", "snapshot 1 has no more on nauvis"])
+
+        # Upgraded machines keep their count, which must not look like new work. And the labs need half of each pack.
+        first, second = (json.loads(before[f"report-{i}.json"]) for i in (1, 2))
+        nauvis = second["surfaces"][0]
+        next(c for c in nauvis["crafting"] if c["recipe"] == "iron-gear-wheel")["machine"] = "assembling-machine-3"
+        nauvis["labs"]["packs_per_min_max"] = {pack: n / 2 for pack, n in nauvis["labs"]["packs_per_min_max"].items()}
+        # As reports were before room_uncapped: one of three engine machines has a condition.
+        nauvis["outputs"][0].update(machines=3)
+        del nauvis["outputs"][0]["room_uncapped"], nauvis["outputs"][0]["chests"][0]["capped"]
+        run("scripts/new-map.py", "upgraded", expect="created maps/upgraded")
+        for i, data in enumerate((first, second)):
+            data["game"]["seed"] = "66"
+            (copy / f"upgraded-{i}.json").write_text(json.dumps(data), encoding="utf-8")
+            run("import-report.py", f"upgraded-{i}.json", "--map", "upgraded", expect="imported snapshot")
+        run("scripts/compare.py", "--map", "upgraded", expect=[
+            "engine-unit (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-3) ===",
+            "iron-plate 165 electronic-circuit 90 (55%)"])
+        run("scripts/show.py", "--map", "upgraded", expect=[
+            "low-density-structure level 1: 520 units left, 0.5 h", "processing-unit level 1: 300 units left, 0.3 h",
+            "engine-unit 2 of 3 machines, room for 2355, but that includes the machines with a condition, 45 held by all 3"])
+        db = sqlite3.connect(copy / "maps" / "upgraded" / "factory-history.sqlite")
+        found = db.execute("SELECT item, room_uncapped FROM output_chests WHERE snapshot_id = 2 ORDER BY item").fetchall()
+        db.close()
+        if found != [("engine-unit", None), ("iron-gear-wheel", 1200)]:
+            sys.exit(f"FAILED: the room in output chests was imported wrong: {found}")
 
         run("scripts/build-mod.py", "--install", expect=["built dist/factory-report_", "installed in"])
         if not list((game / "mods").glob("factory-report_*.zip")):

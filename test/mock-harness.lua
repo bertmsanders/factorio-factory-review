@@ -114,7 +114,7 @@ local nauvis_stats = flowstats({["iron-plate"] = 900, ["iron-gear-wheel"] = 400}
 local nauvis_fluids = flowstats({["water"] = 12000}, {["water"] = 11000})
 local killed = flowstats({["big-biter"] = 700, ["tree-01"] = 20, ["stone-wall"] = 2}, {["stone-wall"] = 5})
 local built = flowstats({["transport-belt"] = 300}, {["transport-belt"] = 40})
-local elec = flowstats({["assembling-machine-3"] = 5e6, ["electric-furnace"] = 3e6}, {["steam-turbine"] = 9e6})
+local elec = flowstats({["assembling-machine-3"] = 5e6, ["electric-furnace"] = 3e6}, {["steam-turbine"] = 9e6}, {["assembling-machine-3"] = 1e6})
 local ore = entity({name = "iron-ore", type = "resource", amount = 50000})
 
 local subnet = strict("LuaElectricSubNetwork", {parent_network = strict("LuaElectricNetwork", {flow_last_tick = {maximum_production = 4e6, maximum_consumption = 2e6, consumption_satisfaction = 0.75}})})
@@ -128,7 +128,22 @@ local capped_gears = entity({name = "assembling-machine-1", type = "assembling-m
   get_recipe = function() return strict("LuaRecipe", {name = "iron-gear-wheel"}), Q.normal end,
   get_control_behavior = function() return strict("LuaAssemblingMachineControlBehavior", {connect_to_logistic_network = true}) end})
 local gear_chest = entity({name = "passive-provider-chest", type = "logistic-container", get_inventory = invs({[1] = inv("chest", 48, {["iron-gear-wheel"] = 700})})})
+-- machines with more than one inserter. Only some of the inserters have a condition
+local function maker(recipe, x)
+  return entity({name = "assembling-machine-2", type = "assembling-machine", position = {x = x, y = 20.5}, get_recipe = function() return strict("LuaRecipe", {name = recipe}), Q.normal end})
+end
+local function chest(free) return entity({name = "steel-chest", type = "container-x", get_inventory = invs({[1] = inv("chest", free, {})})}) end
+local function inserter(from, to, capped)
+  return entity({name = "inserter", type = "inserter", status = 1, pickup_target = from, drop_target = to,
+    get_control_behavior = function() return capped and strict("LuaInserterControlBehavior", {connect_to_logistic_network = true}) or nil end})
+end
+local half_capped, all_capped, to_belt = maker("plastic-bar", 20.5), maker("plastic-bar", 24.5), maker("utility-science-pack", 28.5)
+local filling, capped_chest, science_chest = chest(3), chest(5), chest(7)
+for _, c in ipairs({filling, capped_chest, science_chest}) do c.type = "container" end
 local nauvis_entities = {
+  inserter(half_capped, filling, true), inserter(half_capped, filling, false),
+  inserter(all_capped, capped_chest, true), inserter(all_capped, capped_chest, true),
+  inserter(to_belt, science_chest, true), inserter(to_belt, entity({name = "transport-belt", type = "transport-belt"}), false),
   gears,
   entity({name = "inserter", type = "inserter", status = 1, pickup_target = gears, drop_target = gear_chest}),
   entity({name = "inserter", type = "inserter", status = 1, pickup_target = gears, drop_target = gear_chest}),
@@ -273,7 +288,7 @@ local nauvis_entities = {
   entity({name = "inserter", type = "inserter", status = 7, get_control_behavior = function() return strict("LuaInserterControlBehavior", {connect_to_logistic_network = false, circuit_enable_disable = false}) end}),
   -- requester chests: one short of LDS (network has none), one satisfied, one buffer short of PU; a passive provider is ignored
   entity({name = "requester-chest", type = "logistic-container", prototype = strict("LuaEntityPrototype", {logistic_mode = "requester"}),
-    get_logistic_sections = function() return strict("LuaLogisticSections", {sections = {strict("LuaLogisticSection", {active = true, group = "", filters = {{value = {name = "low-density-structure", quality = "normal"}, min = 30}, {value = {name = "processing-unit", quality = "normal"}, min = 20}}})}}) end,
+    get_logistic_sections = function() return strict("LuaLogisticSections", {sections = {strict("LuaLogisticSection", {active = true, group = "", multiplier = 2, filters = {{value = {name = "low-density-structure", quality = "normal"}, min = 15}, {value = {name = "processing-unit", quality = "normal"}, min = 10}}})}}) end,
     get_inventory = invs({[1] = inv("chest", 48, {["low-density-structure"] = 4, ["processing-unit"] = 20})}),
     get_logistic_point = function(i) assert(i == 0) return strict("LuaLogisticPoint", {targeted_items_deliver = {{name = "low-density-structure", count = 10, quality = "normal"}}}) end,
     logistic_network = strict("LuaLogisticNetwork", {network_id = 1, get_item_count = function(n) return n == "processing-unit" and 5000 or 0 end})}),
@@ -297,6 +312,9 @@ local nauvis_entities = {
       currently_burning = {name = strict("LuaItemPrototype", {name = "uranium-fuel-cell"}), quality = Q.normal}, remaining_burning_fuel = 4.2e9})}),
   entity({name = "nuclear-reactor", type = "reactor", status = 1, neighbour_bonus = 1, temperature = 790, position = {x = -45.5, y = -50.5},
     prototype = strict("LuaEntityPrototype", {max_energy_usage = 40e6 / 60})}),
+  -- to the game this is a reactor too
+  entity({name = "heating-tower", type = "reactor", status = 1, neighbour_bonus = 0, temperature = 20,
+    prototype = strict("LuaEntityPrototype", {max_energy_usage = 16e6 / 60, burner_prototype = strict("LuaBurnerPrototype", {fuel_categories = {chemical = true}})})}),
   entity({name = "heat-exchanger", type = "boiler", status = 1, temperature = 780, prototype = strict("LuaEntityPrototype", {get_max_energy_usage = function(q) return 10e6 / 60 end})}),
   entity({name = "heat-exchanger", type = "boiler", status = 1, temperature = 650, prototype = strict("LuaEntityPrototype", {get_max_energy_usage = function(q) return 10e6 / 60 end})}),
   entity({name = "boiler", type = "boiler", status = 2, prototype = strict("LuaEntityPrototype", {get_max_energy_usage = function(q) return 1.8e6 / 60 end})}),
@@ -348,7 +366,7 @@ local aquilo_entities = {
   entity({name = "heat-pipe", type = "heat-pipe", temperature = 500}),
   entity({name = "steel-chest", type = "container", get_inventory = invs({[1] = spoiling("chest", 48, {{"bioflux", 100, 0.5}, {"bioflux", 100, 0.95}, {"iron-plate", 5, 0}})})}),
   entity({name = "transport-belt", type = "transport-belt", get_transport_line = function(lane)
-    local items = lane == 1 and {{name = "bioflux", count = 2, quality = "normal"}} or {}
+    local items = lane == 1 and {{name = "bioflux", count = 1, quality = "normal"}, {name = "bioflux", count = 1, quality = "rare"}} or {}
     return setmetatable({get_contents = function() return items end, get_detailed_contents = function() return {{stack = stack("bioflux", 2, 0.25)}} end}, {__len = function() return #items * 2 end})
   end}),
 }

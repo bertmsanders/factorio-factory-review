@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.3.1
+  Bugfixes:
+    - Output chests: the room in chests that a machine without a condition fills is separate, and a machine with several inserters counts as capped only if all the ones to a chest have a condition.
+    - Requests include the multiplier of their group.
+    - The power peak and average of the last hour include buildings above normal quality, and those that are off right now.
+    - Heating towers no longer count as nuclear reactors.
+    - Belts with one item in several qualities no longer count it twice.
+    - Rates are rounded, so reports are smaller.
+---------------------------------------------------------------------------------------------------
 Version: 0.3.0
   Features:
     - Output chests: how many more an assembler makes before its chest is full, and whether it has a condition.
