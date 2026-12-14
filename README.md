@@ -30,7 +30,7 @@ It worked: science went from 9 to 15 packs a minute. Two labs are still waiting 
 ## What you need
 
 - Python 3.9 or later, with nothing extra to install.
-- Factorio 2.1 to make your own reports. It has been used with Space Age, in single player. The base game alone and other mods haven't been tried.
+- Factorio 2.1 to make your own reports. It has been used with Space Age, in single player. Without Space Age it has only been tried on a small test factory, and other mods haven't been tried.
 - An [AI assistant](#with-an-ai-assistant), only if you want one to do the reviewing.
 
 The commands differ a little by system. This page shows the Windows form; on a Mac or Linux, type `python3` instead of `py`.
@@ -118,11 +118,11 @@ With more than one map, `compare.py` and `show.py` need `--map` too. Apart from 
 **If it can't find Factorio:** it looks in the log of the last time you played, so start the game once. If that doesn't help, set the environment variable `FACTORIO_EXE` to the program. The script has been used with the Steam version on Windows. On Mac and Linux it has only been tested with a stand-in for the game, so use the command below if it doesn't work there.
 
 ### Or use the mod
-If you already play with mods, the mod can make reports on a timer while you play. It doesn't change the factory, and works in small steps so the game doesn't freeze: in a 59-hour factory, the slowest step took 71 ms.
+If you already play with mods, the mod can make reports on a timer while you play. It doesn't change the factory, and works in small steps so the game doesn't freeze: in a 61-hour factory, the slowest step took 70 to 90 ms.
 
 If you don't use mods, stay with `report.py`: with any mod installed, achievements are counted separately and don't register on Steam.
 
-1. Build it and put it in Factorio's mods folder, then restart the game:
+1. In the game, open Mods > Install, search for **Factory Report** and install it. If it isn't there yet, or you changed it, build it yourself and restart the game:
    ```
    py -I scripts/build-mod.py --install
    ```
@@ -139,7 +139,7 @@ The settings are under Settings > Mod settings > Map, and you can change them wh
 |---|---|---|
 | Make reports automatically | on | Off leaves only the command |
 | Minutes between reports | 30 | 1 to 1440, in game time |
-| Ticks between steps | 1 | Higher is gentler. 0 does it all at once, with a short freeze |
+| Ticks between steps | 1 | Higher is gentler. It speeds up by itself if the report would still be running when the next one is due. 0 does it all at once, with a short freeze |
 | Reports to keep | 100 | Older files are deleted. 0 keeps them all |
 | Say when a report is written | off | A message in the console |
 | Multiplayer: who saves reports | The server | Or admins, or everyone |
@@ -148,7 +148,7 @@ Type `/factory-report` in the console for a report right now, or `/factory-repor
 
 Reports go to `script-output/factory-report/<map seed>/<tick>.json` in Factorio's folder, so other tools can use them too. Each is one JSON object, about 210 KB for a big factory. It includes what every player on the team carries and wears, with numbers instead of names.
 
-The mod has been tested in single player and on a dedicated server with nobody connected. Other players joining, and a game hosted from the menu, haven't been tried.
+**Multiplayer is untested.** The mod has been used in single player and on a dedicated server with nobody connected. Other players joining, and a game hosted from the menu, haven't been tried. If you try it, please open an issue to say how it went.
 
 ### Or run the command in the game
 Use this if you can't use either of the others.

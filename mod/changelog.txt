@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.3.2
+  Bugfixes:
+    - Reports no longer pile up when the steps are slow and reports are frequent. A report now speeds up if it would otherwise still be running when the next one is due.
+---------------------------------------------------------------------------------------------------
 Version: 0.3.1
   Bugfixes:
     - Output chests: the room in chests that a machine without a condition fills is separate, and a machine with several inserters counts as capped only if all the ones to a chest have a condition.

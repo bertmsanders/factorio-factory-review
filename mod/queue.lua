@@ -25,5 +25,10 @@ return function()
     return #steps > 0
   end
 
+  -- How many steps are waiting, not counting any that they will add.
+  function queue.left()
+    return #steps
+  end
+
   return queue
 end

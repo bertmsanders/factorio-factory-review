@@ -36,7 +36,8 @@ def build():
             entry = zipfile.ZipInfo(f"{folder}/{name}", (2026, 1, 1, 0, 0, 0))
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = 0o644 << 16
-            z.writestr(entry, data.replace(b"\r\n", b"\n"))
+            # Git may check text files out with Windows line endings. A picture must stay as it is.
+            z.writestr(entry, data if name.endswith(".png") else data.replace(b"\r\n", b"\n"))
     print(f"built {target.relative_to(maps.ROOT).as_posix()}")
     return target, info["name"]
 

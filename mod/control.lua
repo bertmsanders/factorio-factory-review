@@ -18,12 +18,26 @@ local make_report = require("report")
 
 local MINUTE = 60 * 60 -- ticks
 
--- Reports in progress, each {queue, gap, next_tick}. The first one runs, the rest wait.
+-- Reports in progress, each {queue, next_tick}. The first one runs, the rest wait.
 -- Lost on loading a save, which only means that report is never written.
 local jobs = {}
 
 local function setting(name)
   return settings.global["factory-report-" .. name].value
+end
+
+-- Ticks until the next step. The setting, unless the reports in progress would then still be
+-- going when the next automatic one is due: without this they could pile up faster than they
+-- finish. It aims for half the time left, because a step can add more steps.
+-- A skipped report would change storage, and whether one is in progress isn't known to every
+-- player (see above), so hurrying is the safe way to keep up.
+local function step_gap()
+  local steps = 0
+  for _, job in pairs(jobs) do
+    steps = steps + job.queue.left()
+  end
+  local fits = math.floor((storage.next_tick - game.tick) / 2 / math.max(steps, 1))
+  return math.max(math.min(setting("step-gap"), fits), 1)
 end
 
 local function schedule()
@@ -75,11 +89,10 @@ local function start(announce)
       end
     end,
   })
-  local gap = setting("step-gap")
-  if gap == 0 then
+  if setting("step-gap") == 0 then
     while queue.run() do end
   else
-    table.insert(jobs, {queue = queue, gap = gap, next_tick = game.tick + gap})
+    table.insert(jobs, {queue = queue, next_tick = game.tick + 1})
   end
 end
 
@@ -94,10 +107,10 @@ script.on_event(defines.events.on_tick, function(event)
   end
   local job = jobs[1]
   if job and event.tick >= job.next_tick then
-    job.next_tick = event.tick + job.gap
     if not job.queue.run() then
       table.remove(jobs, 1)
     end
+    job.next_tick = event.tick + step_gap()
   end
 end)
 

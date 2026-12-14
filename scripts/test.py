@@ -164,4 +164,9 @@ mod.write_text("script = {on_nth_tick = function(_, f) f() f() end}\nlocal runs 
 done = subprocess.run([lua, mod.name], cwd=OUT, capture_output=True, text=True)
 if done.returncode:
     sys.exit(f"FAILED: the mod\n{done.stderr}")
+
+# The installable mod's timer.
+done = subprocess.run([lua, str(build.ROOT / "test" / "mod-control.lua"), (build.ROOT / "mod").as_posix()], cwd=OUT, capture_output=True, text=True)
+if done.returncode:
+    sys.exit(f"FAILED: the mod's timer\n{done.stderr}")
 print("PASS: the script, the one-liner and both mods")
