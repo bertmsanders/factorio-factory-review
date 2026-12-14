@@ -43,4 +43,7 @@ Several tools read these, so each thing is written once and the other files only
 - Keep every script in Python 3.9 or later, standard library only, and working on Windows, Mac and Linux. Anything that differs by system (Factorio's folder, the clipboard) goes through `scripts/maps.py`, `scripts/build.py` or `scripts/report.py`.
 - On Windows run them with `py -I`: `python` can open the Microsoft Store instead. On a Mac or Linux use `python3 -I`.
 - A new table or column must also reach databases that already exist: add tables to `SCHEMA` and columns to `ADDED` in `import-report.py`, and let `compare.py` and `show.py` cope with reports that don't have it.
-- Run `scripts/test-example.py` after changing one. If you change `example/make-example.py`, run it and commit the new reports too.
+- `scripts/analysis.py` works out the limit, changes and charts. `scripts/checks.py` holds the checks and what the user accepted or ignored, and `scripts/page.py` puts both into `templates/page.html`. Put a calculation there once, so the page, the terminal and the review give the same numbers.
+- A check's finding needs a key that stays the same from report to report and is unique within its rule: the user's decisions hang on it. Renaming a rule or changing its keys loses them.
+- On the page, put everything from a report in as text, never as HTML: a platform or train stop can have any name.
+- Run `scripts/test-example.py` and `scripts/test-checks.py` after changing one. If you change `example/make-example.py`, run it and commit the new reports too.

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<!-- Filled in by scripts/page.py, which puts the data where it says DATA below. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<title>Factory report</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f6f6f4; --card: #ffffff; --line: #e2e2de; --grid: #ececea;
+    --text: #191919; --soft: #5f5f5f; --series: #257de0; --track: #e8e8e5;
+    --problem: #dc3c3d; --warning: #fbb315; --tip: #8a8a8a; --good: #0aac23;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #111111; --card: #191919; --line: #303030; --grid: #262626;
+      --text: #efefef; --soft: #a3a3a3; --series: #338ced; --track: #2c2c2c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 18px; margin: 36px 0 8px; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 4px 0; }
+  .soft { color: var(--soft); }
+  .small { font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+  .tiles .value { font-size: 26px; font-weight: 600; line-height: 1.25; }
+
+  .chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 10px 0 6px; }
+  .link { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-width: 150px; }
+  .link.last { border: 2px solid var(--text); }
+  .arrow { align-self: center; color: var(--soft); }
+  .bar { height: 6px; border-radius: 3px; background: var(--track); margin: 6px 0 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--series); }
+  .limits > .card + .card { margin-top: 10px; }
+
+  .finding { display: grid; grid-template-columns: 92px 1fr auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .finding:first-child { border-top: 0; }
+  .finding .ask { grid-column: 2 / -1; }
+  .level { font-size: 13px; white-space: nowrap; }
+  .level::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--c); }
+  .level.problem { --c: var(--problem); } .level.problem::before { transform: rotate(45deg) scale(.85); }
+  .level.warning { --c: var(--warning); } .level.warning::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  .level.tip { --c: var(--tip); } .level.tip::before { border-radius: 50%; }
+  .buttons { display: flex; gap: 6px; align-items: start; flex-wrap: wrap; justify-content: flex-end; }
+  button, input { font: inherit; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--soft); }
+  button.main { background: var(--text); color: var(--card); border-color: var(--text); }
+  :focus-visible { outline: 2px solid var(--series); outline-offset: 1px; }
+  .ask { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  .ask input { flex: 1 1 260px; }
+  code { font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--page); border-radius: 4px; padding: 4px 6px; overflow-wrap: anywhere; }
+
+  details > summary { cursor: pointer; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: right; padding: 4px 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { font-weight: 500; color: var(--soft); border-top: 0; font-size: 13px; }
+  th:first-child, td:first-child { text-align: left; }
+  .scroll { overflow-x: auto; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .chart { position: relative; padding: 10px 12px 6px; }
+  .chart .now { font-weight: 600; }
+  .chart svg { display: block; width: 100%; height: auto; margin-top: 4px; touch-action: pan-y; }
+  .chart text { font-size: 10.5px; fill: var(--soft); }
+  .tooltip { position: absolute; top: 34px; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
+  @media (max-width: 640px) {
+    .finding { grid-template-columns: 1fr; }
+    .finding .ask { grid-column: 1; }
+    .buttons { justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+<main id="main"></main>
+<script>
+"use strict";
+const DATA = /*DATA*/null;
+
+// Everything from the report goes in as text, never as HTML: platforms and trains can have any name.
+function el(tag, attributes, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attributes || {})) {
+    if (k === "onclick") e.addEventListener("click", v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  return e;
+}
+function svg(tag, attributes, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const words = s => s.replaceAll("-", " ");
+const number = x => x.toLocaleString("en", {maximumFractionDigits: Math.abs(x) >= 10 ? 0 : 1});
+
+// ---------------------------------------------------------------- limits
+const WHY = {
+  maximum: "at its maximum", ore: "all drills busy", delivery: "made, but not arriving", "switched off": "switched off",
+  elsewhere: "made elsewhere", "not made": "not made", waiting: "waiting for the next",
+};
+function chain(c) {
+  const links = [];
+  c.steps.forEach((s, i) => {
+    if (i) links.push(el("span", {class: "arrow", "aria-label": "waits for"}, "←"));
+    links.push(el("div", {class: "link" + (i === c.steps.length - 1 ? " last" : "")},
+      el("h3", {}, words(s.item)),
+      s.most ? el("div", {class: "bar"}, el("i", {style: `width:${Math.min(100, 100 * s.made / s.most)}%`})) : null,
+      el("div", {class: "small"}, s.most ? `${number(s.made)} of ${number(s.most)} a minute` : `${number(s.made)} a minute`),
+      s.machines ? el("div", {class: "small soft"}, `${s.working ?? 0} of ${s.machines} working`) : null,
+      el("div", {class: "small soft"}, WHY[s.why])));
+  });
+  return el("div", {class: "card"}, el("div", {class: "chain"}, links), el("p", {}, c.advice));
+}
+function limits(l) {
+  if (!l) return null;
+  const short = l.chains.filter(c => c.short >= 0.05), rest = l.chains.filter(c => c.short < 0.05);
+  return el("section", {class: "limits"},
+    el("h2", {}, "What limits the factory"),
+    el("p", {}, el("strong", {}, l.text + ".")),
+    short.map(chain),
+    rest.length ? el("details", {}, el("summary", {}, `Science packs the labs have enough of (${rest.length})`), rest.map(chain)) : null);
+}
+
+// ---------------------------------------------------------------- checks
+async function decide(action, id, why, box) {
+  if (!DATA.token) {
+    // A page opened as a file can't save. These characters would mean something to the terminal.
+    const reason = why.replace(/["`$\\%!\r\n]/g, " ").trim();
+    const command = `${DATA.command} --${action} "${id}"` + (reason && action !== "undo" ? ` --why "${reason}"` : "");
+    const copy = el("button", {onclick: async () => {
+      try { await navigator.clipboard.writeText(command); copy.textContent = "Copied"; } catch { copy.textContent = "Select and copy it"; }
+    }}, "Copy");
+    box.replaceChildren(el("span", {class: "small soft"}, "Run this in the project's folder, then make the page again. With page.py --serve, a click is enough."), el("code", {}, command), copy);
+    return;
+  }
+  try {
+    const r = await fetch("/", {method: "POST", headers: {"X-Token": DATA.token}, body: JSON.stringify({action, id, why})});
+    if (!r.ok) throw new Error(await r.text());
+    // Open the same lists again after the reload, for someone working through them.
+    sessionStorage.setItem("open", JSON.stringify([...document.querySelectorAll("details[data-list][open]")].map(d => d.dataset.list)));
+    sessionStorage.setItem("at", scrollY);
+    location.reload();
+  } catch (e) {
+    box.replaceChildren(el("span", {role: "alert"}, `Not saved: ${e.message}`));
+  }
+}
+function ask(box, f, action) {
+  const why = el("input", {placeholder: "Why? (optional)", "aria-label": "Why?", maxlength: 300});
+  const go = id => decide(action, id, why.value, box);
+  box.replaceChildren(...[why,
+    el("button", {class: "main", onclick: () => go(f.id)}, action === "accept" ? "Accept until it gets worse" : "Ignore this one"),
+    action === "ignore" ? el("button", {onclick: () => go(f.rule), title: DATA.rules[f.rule]}, "Ignore every finding of this kind") : null,
+    el("button", {onclick: () => box.replaceChildren()}, "Cancel")].filter(Boolean));
+  why.focus();
+}
+function finding(f, hidden) {
+  const box = el("div", {class: "ask"});
+  const at = f.at.slice(0, 6).map(p => p.join(", ")).join("  ·  ");
+  return el("div", {class: "finding"},
+    el("span", {class: "level " + f.level}, f.level),
+    el("div", {},
+      el("h3", {}, f.title + (f.surface === "Nauvis" ? "" : ` (${f.surface})`)),
+      f.worse ? el("p", {}, "You accepted this, but it has become much worse." + (f.why ? ` You said: ${f.why}` : "")) : null,
+      hidden && f.why ? el("p", {}, `Because: ${f.why}`) : null,
+      el("p", {class: "soft"}, f.fix),
+      f.at.length ? el("p", {class: "small soft"}, `At ${at}` + (f.at.length > 6 ? " and more" : "")) : null),
+    el("div", {class: "buttons"}, hidden
+      ? el("button", {onclick: () => decide("undo", f.by, "", box)}, f.by === f.rule ? "Show all of this kind again" : "Show again")
+      : [el("button", {onclick: () => ask(box, f, "accept")}, "Accept"), el("button", {onclick: () => ask(box, f, "ignore")}, "Ignore")]),
+    box);
+}
+function checks(c) {
+  const tips = c.open.filter(f => f.level === "tip"), rest = c.open.filter(f => f.level !== "tip");
+  const hidden = [...c.accepted, ...c.ignored];
+  return el("section", {},
+    el("h2", {}, "What to look at"),
+    el("p", {class: "soft small"}, "Accept what is fine as it is: it stays away until it gets much worse. Ignore what you never want to see. Both are kept for this map."),
+    rest.length ? el("div", {class: "card"}, rest.map(f => finding(f))) : el("p", {}, "No problems or warnings."),
+    tips.length ? el("details", {"data-list": "tips"}, el("summary", {}, `Tips (${tips.length})`), el("div", {class: "card"}, tips.map(f => finding(f)))) : null,
+    hidden.length ? el("details", {"data-list": "hidden"}, el("summary", {}, `Accepted and ignored (${hidden.length})`), el("div", {class: "card"}, hidden.map(f => finding(f, true)))) : null,
+    el("details", {}, el("summary", {}, `Everything it looks for (${Object.keys(DATA.rules).length})`),
+      el("div", {class: "card small"}, Object.values(DATA.rules).map(r => el("p", {}, r)))));
+}
+
+// ---------------------------------------------------------------- changes
+function table(heads, lines) {
+  return el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, heads.map(h => el("th", {scope: "col"}, h)))),
+    el("tbody", {}, lines.map(l => el("tr", {}, l.map(c => el("td", {}, c)))))));
+}
+function changes(c) {
+  if (!c) return null;
+  const line = m => [words(m.item), number(m.before), number(m.after), m.before ? (m.after > m.before ? "+" : "−") + number(Math.abs(100 * (m.after / m.before - 1))) + "%" : "new"];
+  const side = (title, list) => el("div", {class: "card"}, el("h3", {}, title),
+    list.length ? table(["A minute", "Before", "After", "Change"], list.slice(0, 10).map(line)) : el("p", {class: "soft"}, "Nothing that stands out."),
+    list.length > 10 ? el("details", {}, el("summary", {class: "small"}, `${list.length - 10} more`), table(["A minute", "Before", "After", "Change"], list.slice(10).map(line))) : null);
+  return el("section", {},
+    el("h2", {}, "What changed"),
+    el("p", {class: "soft small"}, `Since snapshot ${DATA.before}, ${number(c.minutes)} minutes earlier. Averages of the last 10 minutes, so something made in bursts can jump around.`),
+    el("div", {class: "two"}, side("More", c.made.filter(m => m.after > m.before)), side("Less", c.made.filter(m => m.after < m.before))),
+    c.machines.length ? el("details", {}, el("summary", {}, `Machines added, removed or changed (${c.machines.length})`),
+      el("div", {class: "card"}, table(["For", "Machine", "Before", "After"], c.machines.map(m => [words(m.recipe), words(m.machine), m.before, m.after])))) : null);
+}
+
+// ---------------------------------------------------------------- charts
+function roundUp(x) {  // a round number at or above x, for the axis
+  const p = 10 ** Math.floor(Math.log10(x));
+  return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(m => m * p).find(v => v >= x * 0.999);
+}
+function chart(c) {
+  const W = 250, H = 110, L = 36, R = 6, T = 8, B = 18;
+  const end = Math.max(...c.points.map(p => p[0]), DATA.hours), first = c.points[0][0];
+  const start = first < 0.3 * end ? 0 : first;  // one point for each report: don't squeeze them into a corner
+  const most = roundUp(Math.max(...c.points.map(p => p[1])));
+  const x = h => L + (W - L - R) * (h - start) / (end - start || 1), y = v => T + (H - T - B) * (1 - v / most);
+  const s = svg("svg", {viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: "img",
+    "aria-label": `${c.title}: ${number(c.points[0][1])} at ${c.points[0][0]} hours, ${number(c.points.at(-1)[1])} ${c.unit} now. The arrow keys read each point`});
+  const short = v => v >= 10000 ? number(v / 1000) + "k" : number(v);
+  for (const v of [0, most / 2, most]) {
+    s.append(svg("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)", "vector-effect": "non-scaling-stroke"}));
+    s.append(svg("text", {x: L - 5, y: y(v) + 3.5, "text-anchor": "end"}, short(v)));
+  }
+  s.append(svg("text", {x: L, y: H - 4}, number(start) + " h"), svg("text", {x: W - R, y: H - 4, "text-anchor": "end"}, number(end) + " h"));
+  s.append(svg("polyline", {points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(" "), fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke"}));
+  const cross = svg("line", {y1: T, y2: H - B, stroke: "var(--soft)", "vector-effect": "non-scaling-stroke", visibility: "hidden"});
+  const dot = svg("circle", {r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2, visibility: "hidden"});
+  s.append(cross, dot);
+  const tip = el("div", {class: "tooltip", hidden: true});
+  const card = el("figure", {class: "card chart", style: "margin:0"}, el("figcaption", {}, el("div", {class: "small"}, c.title), el("div", {}, el("span", {class: "now"}, number(c.points.at(-1)[1])), el("span", {class: "small soft"}, " " + c.unit))), s, tip);
+  let at = c.points.length - 1;
+  function show(i) {
+    at = i;
+    const [h, v] = c.points[i];
+    for (const [k, n] of [["x1", x(h)], ["x2", x(h)]]) cross.setAttribute(k, n);
+    dot.setAttribute("cx", x(h)); dot.setAttribute("cy", y(v));
+    for (const e of [cross, dot]) e.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("strong", {}, number(v)), el("span", {class: "soft"}, ` ${c.unit} at ${number(h)} h`));
+    tip.hidden = false;
+    const left = x(h) / W * s.clientWidth + 12;
+    tip.style.left = Math.max(4, Math.min(left - tip.offsetWidth / 2, card.clientWidth - tip.offsetWidth - 4)) + "px";
+  }
+  const hide = () => { tip.hidden = true; for (const e of [cross, dot]) e.setAttribute("visibility", "hidden"); };
+  s.addEventListener("pointermove", e => {
+    const box = s.getBoundingClientRect(), h = (e.clientX - box.left) / box.width * W;
+    show(c.points.reduce((best, p, i) => Math.abs(x(p[0]) - h) < Math.abs(x(c.points[best][0]) - h) ? i : best, 0));
+  });
+  s.addEventListener("pointerleave", hide);
+  s.addEventListener("focus", () => show(at));
+  s.addEventListener("blur", hide);
+  s.addEventListener("keydown", e => {
+    const step = {ArrowLeft: -1, ArrowRight: 1}[e.key];
+    if (step) { show(Math.max(0, Math.min(c.points.length - 1, at + step))); e.preventDefault(); }
+  });
+  return card;
+}
+function charts(g) {
+  // Charts in one group may have points at different times.
+  const hours = [...new Set(g.charts.flatMap(c => c.points.map(p => p[0])))].sort((a, b) => b - a);
+  const body = [g.about ? el("p", {class: "soft small"}, g.about) : null, el("div", {class: "charts"}, g.charts.map(chart)),
+    el("details", {}, el("summary", {class: "small"}, "Show as a table"), el("div", {class: "card"},
+      table(["Hour", ...g.charts.map(c => c.title)], hours.map(h => [number(h), ...g.charts.map(c => { const p = c.points.find(p => p[0] === h); return p ? number(p[1]) : ""; })]))))];
+  return g.closed ? el("details", {}, el("summary", {}, `${g.title} (${g.charts.length})`), body) : el("section", {}, el("h2", {}, g.title), body);
+}
+
+document.title = `${DATA.name}: factory report`;
+document.getElementById("main").append(
+  el("header", {}, el("h1", {}, DATA.name),
+    el("p", {class: "soft"}, `${DATA.hours} hours played · snapshot ${DATA.snapshot}` + (DATA.before ? ` compared with ${DATA.before}` : "") + ` · page made ${DATA.made}`)),
+  el("div", {class: "tiles"}, DATA.tiles.map(t => el("div", {class: "card"}, el("div", {class: "small soft"}, t.label), el("div", {class: "value"}, t.value), t.note ? el("div", {class: "small soft"}, t.note) : null))),
+  ...[limits(DATA.limit), checks(DATA.checks), changes(DATA.changes), ...DATA.charts.map(charts)].filter(Boolean));
+if (DATA.token && sessionStorage.getItem("open")) {
+  for (const name of JSON.parse(sessionStorage.getItem("open"))) document.querySelector(`details[data-list="${name}"]`)?.setAttribute("open", "");
+  scrollTo(0, Number(sessionStorage.getItem("at")));
+  sessionStorage.clear();
+}
+</script>
+</body>
+</html>

@@ -114,6 +114,21 @@ def main():
             "416,96: 230 by 6 turret(s)", "wears modular-armor with {'solar-panel-equipment': 8"])
         run("scripts/show.py", "1", "--map", "example", expect="example snapshot 1")
 
+        # Checks and the page. The decision is kept in the map's folder.
+        run("scripts/checks.py", expect=["example snapshot 2, 22.0 h, compared with 1", "=== labs working: 8 of 10. What limits them: Chemical science pack",
+                                         "[warning] Iron gear wheel keeps piling up", "no-limit/nauvis/iron-gear-wheel"])
+        run("scripts/checks.py", "--accept", "no-limit/nauvis/iron-gear-wheel", "--why", "for the mall", expect="accepted: no-limit/nauvis/iron-gear-wheel")
+        run("scripts/checks.py", "--all", expect=["=== accepted: 1 [warning] Iron gear wheel keeps piling up", "Because: for the mall"])
+        run("scripts/checks.py", "--accept", "no-limit/nauvis/iron-gear", expect="Did you mean: no-limit/nauvis/iron-gear-wheel", fails=True)
+        run("scripts/checks.py", "1", expect="Some checks need two reports")
+        run("scripts/checks.py", "9", expect="example has snapshots 1, 2", fails=True)
+        run("scripts/checks.py", "--rules", expect="no-limit A machine that fills chests without a limit")
+        run("scripts/page.py", expect="report.html")
+        made = (copy / "maps" / "example" / "report.html").read_text(encoding="utf-8")
+        if '"why": "for the mall"' not in made or "/*DATA*/" in made:
+            sys.exit("FAILED: the page doesn't hold the report")
+        run("scripts/page.py", "2", "1", expect="isn't at least 5 minutes older", fails=True)
+
         run("scripts/compare.py", "1", expect="Usage:", fails=True)
         run("scripts/compare.py", "2", "2", expect="the same snapshot", fails=True)
         run("scripts/compare.py", "2", "1", expect="comparing snapshot 1 -> 2")

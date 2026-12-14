@@ -2,7 +2,7 @@
 
 Find out what is holding your Factorio factory back.
 
-A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates and how they grew, power, fluids, ore left, robots, labs, trains, platforms. It loads each report into a history, so you can see what changed since the last one. You can read the results yourself, or let an [AI assistant](#with-an-ai-assistant) review them with you: Claude Code, Codex, OpenCode or GitHub Copilot.
+A script reads the state of your whole factory from a copy of your save: machines and what they're waiting for, production rates and how they grew, power, fluids, ore left, robots, labs, trains, platforms. It loads each report into a history, so you can see what changed since the last one. From that it makes a [page for your browser](#see-the-results) with what limits the factory, common mistakes, and charts. You can use that by itself, or let an [AI assistant](#with-an-ai-assistant) review them with you: Claude Code, Codex, OpenCode or GitHub Copilot.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Wube Software. Factorio is a trademark of Wube Software.
 
@@ -61,8 +61,7 @@ The [`example`](example) folder has two reports from an invented factory. On Win
 py -I scripts/new-map.py "example"
 py -I import-report.py example/report-1.json --map example
 py -I import-report.py example/report-2.json
-py -I scripts/compare.py
-py -I scripts/show.py
+py -I scripts/page.py --open
 ```
 
 On a Mac or Linux:
@@ -71,8 +70,7 @@ On a Mac or Linux:
 python3 -I scripts/new-map.py "example"
 python3 -I import-report.py example/report-1.json --map example
 python3 -I import-report.py example/report-2.json
-python3 -I scripts/compare.py
-python3 -I scripts/show.py
+python3 -I scripts/page.py --open
 ```
 
 `new-map.py` notes that there is no save called `example.zip`. That's expected here. When you're done, delete the folder `maps/example`.
@@ -93,15 +91,10 @@ Save your game, then run this. The first time, name the map; that ties it to the
 
 ```
 py -I scripts/report.py --map my-factory
-py -I scripts/show.py
+py -I scripts/page.py --serve
 ```
 
-It takes a few seconds, and the game can stay open. After that it finds the newest save or autosave of the map by itself. Whenever you've changed something, play for 10 to 15 minutes so the rates catch up, save, and compare:
-
-```
-py -I scripts/report.py
-py -I scripts/compare.py
-```
+It takes a few seconds, and the game can stay open. After that it finds the newest save or autosave of the map by itself. Whenever you've changed something, play for 10 to 15 minutes so the rates catch up, save, run `report.py` again and reload the page.
 
 | Option | Does |
 |---|---|
@@ -111,7 +104,7 @@ py -I scripts/compare.py
 | `--every 60` | Keeps running, and records a report every 60 minutes if there is a newer save. Ctrl+C stops it |
 | `--out report.json` | Writes the report to a file instead of importing it |
 
-With more than one map, `compare.py` and `show.py` need `--map` too. Apart from the lists that name a surface, both cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
+With more than one map, the other scripts need `--map` too. `compare.py` and `show.py` print every detail as text. Apart from the lists that name a surface, those two cover Nauvis; for somewhere else, add for example `--surface vulcanus`.
 
 **How it works.** The script copies the save to a temporary folder and opens the copy in a second Factorio. That one has no window, its own settings, and copies of your mods plus a small one that writes the report. Your real save and mods aren't changed, so your achievements aren't affected. Everything temporary is deleted afterwards.
 
@@ -171,8 +164,42 @@ Use this if you can't use either of the others.
    py -I import-report.py
    ```
 
+### See the results
+
+```
+py -I scripts/page.py --serve
+```
+
+This opens a page in your browser. It needs no AI and no internet, and only your own computer can reach it. It shows:
+
+- **What limits the factory:** from each science pack the labs are short of, back to the machines or drills that can't keep up.
+- **What to look at:** nearly 40 checks for common mistakes and problems. For example: a machine that fills chests without a limit, a condition on the wrong item, a limit on a wire that carries nothing, enough of an item made but not reaching the machines, refineries stopped by one full product, ore or stock that runs out soon, and turrets without ammo.
+- **What changed** since the report before.
+- **Charts** of science, materials, power and labs. The game's own graphs go back to the start, so your first report already has them.
+
+Some findings will be there on purpose. Each has two buttons:
+
+| Button | Does |
+|---|---|
+| Accept | It's fine as it is. It stays away until it gets much worse: half as much again |
+| Ignore | Never show it again. You can also ignore every finding of that kind |
+
+Your choices and reasons are kept in `maps/<map>/checks.json`, so they belong to that map and hold for all its later reports. You can take them back at the bottom of the list.
+
+Without `--serve`, `page.py` writes the page to `maps/<map>/report.html`, a single file to keep or send to someone. It can't save what you accept, so its buttons give you a command instead. Add two snapshot numbers, such as `page.py 3 7`, to compare those.
+
+The same checks in the terminal:
+
+```
+py -I scripts/checks.py
+py -I scripts/checks.py --accept no-fuel/nauvis/boiler --why "Backup power"
+py -I scripts/checks.py --rules
+```
+
+The last one lists everything it looks for. The checks follow fixed rules, so they can be wrong about your factory: they don't know your plans.
+
 ### How to read it
-Start at the labs. Which pack is missing? Which machines make it, and what are they short of? Follow that back until you reach machines that are all working with none waiting. They are at their maximum, so they are the limit.
+To follow the limit yourself, start at the labs. Which pack is missing? Which machines make it, and what are they short of? Follow that back until you reach machines that are all working with none waiting. They are at their maximum, so they are the limit.
 
 | Status | Usually means |
 |---|---|
@@ -233,6 +260,7 @@ To keep your maps in Git, use a **private** repository of your own, and remove t
 - **The report is one moment.** A machine counted as short of something may only be between deliveries. The rates (10 minutes and 1 hour) show what happens over time.
 - **Not recorded:** what's on underground belts and splitters.
 - **Some readings have never met a real factory.** Trains, spoilage, freezing and items above normal quality were tested in the game on ones a script made. If one looks wrong, please open an issue.
+- **The checks were tuned on one big Nauvis factory.** Those for trains, spoilage and freezing have only met invented data. If one is often wrong for you, please open an issue.
 - **`compare.py` and `show.py` list a fixed set of common items.** The rest is in the database.
 - **Game updates can break readings quietly.** The script skips fields the game no longer has, so a value can go missing without an error. It was written for 2.1.
 - **Two saves of the same map share a seed.** The importer can't tell them apart, so keep one history per map.
@@ -251,7 +279,7 @@ That builds the one-line command, runs the script in each form it has against a 
 |---|---|---|
 | `winget install DEVCOM.Lua` | `brew install lua` | `sudo apt install lua5.4` |
 
-After changing one of the Python scripts, run `py -I scripts/test-example.py`. After changing the instructions for AI assistants, which [AGENTS.md](AGENTS.md) explains, run `py -I scripts/test-agents.py`. GitHub runs all three tests on Windows, Mac and Linux for every push.
+After changing one of the Python scripts, run `py -I scripts/test-example.py` and `py -I scripts/test-checks.py`. To add a check, write a function in `scripts/checks.py` and put a factory that has the fault in `scripts/test-checks.py`. After changing the instructions for AI assistants, which [AGENTS.md](AGENTS.md) explains, run `py -I scripts/test-agents.py`. GitHub runs all these tests on Windows, Mac and Linux for every push.
 
 Please don't include your own map's data in an issue or pull request unless you mean to publish it. A report holds your map's seed, coordinates, platform and train stop names, what players carry and wear, and your list of mods.
 

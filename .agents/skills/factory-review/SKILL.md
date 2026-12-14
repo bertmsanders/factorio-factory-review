@@ -28,6 +28,7 @@ Each map has a folder, `maps/<slug>/`:
 | `factory-notes.md` | Design intent, layout, snapshot log, to-do list |
 | `timeline.md` | One-page history |
 | `factory-history.sqlite` | Every imported report |
+| `checks.json` | Findings of `checks.py` that the user accepted or ignored, with the reason |
 | other `.md` files | Plans, e.g. for a trip to another planet |
 
 With one map tracked, the scripts pick it themselves. With several, add `--map <slug>` to `report.py`, `compare.py` and `show.py`. The last two cover Nauvis unless you add `--surface <name>`. If it isn't clear which map the user means, ask.
@@ -91,7 +92,9 @@ Then look at the report's own `errors`. A failed section means missing data, not
 
 ## Review it
 
-Run `py -I scripts/compare.py <last reviewed> <latest>` for what changed. The last reviewed snapshot is the last one in the notes. Without numbers it compares the last two, which is wrong if hourly reports were recorded in between. Run `py -I scripts/show.py` for detail. For anything else, query the database. `references/report-data.md` lists the tables, example queries and the traps in the data; read it before drawing conclusions from a table you haven't used.
+Start with `py -I scripts/checks.py`: it names the likely limit and lists common mistakes, by fixed rules. Treat it as a first draft. It doesn't know the user's plans and can miss odd causes, so confirm what you pass on.
+
+Then run `py -I scripts/compare.py <last reviewed> <latest>` for what changed. The last reviewed snapshot is the last one in the notes. Without numbers it compares the last two, which is wrong if hourly reports were recorded in between. Run `py -I scripts/show.py` for detail. For anything else, query the database. `references/report-data.md` lists the tables, example queries and the traps in the data; read it before drawing conclusions from a table you haven't used.
 
 Work through it in this order:
 
@@ -114,7 +117,7 @@ Follow a material both ways. `compare.py` also lists who used the iron, steel, s
 Before recommending something, check it against the numbers: enough input for it, enough power, parts in stock. Give the expected gain. Coordinates help the user find things.
 
 Be careful about two things:
-- **A condition on an unrelated signal can be a deliberate off switch.** Ask before calling it a mistake.
+- **A condition on an unrelated signal can be a deliberate off switch.** Ask before calling it a mistake. The same goes for anything else `checks.py` finds.
 - **Say how sure you are.** Check game facts you aren't certain of on wiki.factorio.com, and say when something is from memory. If a reading looks odd in the same way everywhere, suspect the script before the factory. A game update can remove a field the script reads, and the value then just goes missing.
 
 ## Write it down
@@ -122,13 +125,15 @@ Be careful about two things:
 In the map's folder:
 1. **`factory-notes.md`:** add a snapshot section to the progress log (changes, before and after table, findings). Update the one to-do list in place and move finished items to Done.
 2. **`timeline.md`:** add one row and one column. Keep it to a page.
-3. Record any new design choice the user tells you under "Design intent".
+3. Record any new design choice the user tells you under "Design intent". If it explains a finding, also run `py -I scripts/checks.py --accept <id> --why "<their reason>"`, so it stays away until it gets much worse. Use `--ignore` only when they never want to see it. Never accept or ignore one that the user hasn't said is fine.
 
 Git ignores `maps/`, so don't commit any of this unless the user has chosen to (README, "Your data stays yours"). The database is the only copy of the old reports: suggest a backup now and then.
 
 ## Tell the user
 
 Lead with the one-sentence result. Then: what worked, the new bottleneck with the chain behind it, what to do next in order (quick fixes first), and small issues last. Use plain words and the numbers that matter, not the whole table.
+
+For charts, or to go through the findings themselves, have the user run `py -I scripts/page.py --serve` in their own terminal. It opens a page where they can accept and ignore with a click.
 
 ## Track a new map
 
