@@ -9,6 +9,11 @@ Each map the user tracks has a folder, `maps/<slug>/`, with its notes, timeline 
 ## Rules
 - `/c` commands run only in a map's analysis save (named in its `map.json`), a copy made for this. They turn off achievements in the save they run in, for good. `scripts/report.py` avoids this by working on a temporary copy, so prefer it.
 - Respect "Design intent" in the map's `factory-notes.md`. Something that looks like a mistake may be deliberate, so ask before calling it one.
+- **Give every map location as a GPS tag** with its surface, such as `[gps=10.5,-20.5,nauvis]`, in answers, notes and to-do lists. Never write bare coordinates like (10, -20).
+  - The user pastes the tag into the game's console, presses Enter and clicks it to see the place. It's a chat message, not a `/c` command, so it's safe in the main save.
+  - Put each tag in its own inline code, so it can be copied exactly.
+  - The surface is the game's own name: `nauvis`, `vulcanus`, and one like `platform-1` for a space platform, not the platform's name.
+  - Point at the thing to click or change (the chest, not the inserter next to it), at its center. Reports round positions down, so take the exact one from the save if you can, and check what stands there.
 - Check game facts you aren't sure of against wiki.factorio.com, and say when something is from memory.
 - Keep the user's map data (notes, seeds, coordinates, reports) out of commits, issues and pull requests unless they ask for it to be there.
 

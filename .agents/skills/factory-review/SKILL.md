@@ -114,7 +114,7 @@ Status is one moment. `compare.py` also prints real use between the two reports,
 
 Follow a material both ways. `compare.py` also lists who used the iron, steel, stone, plastic and red circuits. When one of them is short, that list often holds a cheaper fix than making more.
 
-Before recommending something, check it against the numbers: enough input for it, enough power, parts in stock. Give the expected gain. Coordinates help the user find things.
+Before recommending something, check it against the numbers: enough input for it, enough power, parts in stock. Give the expected gain, and a GPS tag for every place the user has to go, as `AGENTS.md` describes.
 
 Be careful about two things:
 - **A condition on an unrelated signal can be a deliberate off switch.** Ask before calling it a mistake. The same goes for anything else `checks.py` finds.
