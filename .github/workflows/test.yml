@@ -36,6 +36,9 @@ jobs:
         run: python -I scripts/test-example.py
       - name: Test the checks and the page
         run: python -I scripts/test-checks.py
+      # Only the part that needs no game: there is none on these computers.
+      - name: Test the simulation's story
+        run: python -I scripts/test-simulate.py
 
       - name: Install Lua (Windows)
         if: runner.os == 'Windows'

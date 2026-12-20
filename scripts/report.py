@@ -133,23 +133,26 @@ def copy_save(source, target):
     raise Failed(f"couldn't copy {source.name}: it is missing, damaged, or still being written")
 
 
-def make_report(save, game):
-    """Run the report on a copy of the save. "game" is what installation() returns.
+def run_game(save, game, files, output, ticks, timeout=TIMEOUT, still_running=None):
+    """Run a copy of the save for a number of ticks, with a small mod in it. "game" is what installation() returns.
 
-    Returns (text of the report, when the save was made).
+    files are the mod's: {name: text}. output is the file the mod writes in script-output.
+    still_running is called about once a second with that folder, and once at the end. It can raise something to stop the game.
+    Returns (text of the output, when the save was made).
     """
     exe, data, version = game
     with temporary_folder() as tmp:
         saved = copy_save(save, tmp / "save.zip")
 
-        # Use the same mods as the game, so the save opens unchanged, plus the one that writes the report.
+        # Use the same mods as the game, so the save opens unchanged, plus the small one.
         mods = tmp / "mods"
         real = maps.factorio_folder() / "mods"
         if real.is_dir():
             shutil.copytree(real, mods)
         mod = mods / f"{MOD}_0.0.1"
         mod.mkdir(parents=True)
-        (mod / "control.lua").write_text(control_lua(), encoding="utf-8")
+        for name, text in files.items():
+            (mod / name).write_text(text, encoding="utf-8")
         (mod / "info.json").write_text(json.dumps({
             "name": MOD, "version": "0.0.1", "title": "Factory report", "author": "-",
             "factorio_version": version, "dependencies": ["base"]}), encoding="utf-8")
@@ -163,18 +166,40 @@ def make_report(save, game):
         config.write_text(f"[path]\nread-data={data}\nwrite-data={(tmp / 'data').as_posix()}\n", encoding="utf-8")
         (tmp / "data").mkdir()
 
-        try:
-            run = subprocess.run(
+        results = tmp / "data" / "script-output"
+        log = tmp / "log.txt"  # a file, because a pipe that nobody empties would stop the game
+        with open(log, "wb") as lines:
+            run = subprocess.Popen(
                 [exe, "--config", str(config), "--mod-directory", str(mods), "--benchmark", str(tmp / "save.zip"),
-                 "--benchmark-ticks", str(TICKS), "--disable-audio"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT,
-                encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
-            raise Failed(f"Factorio was still running after {TIMEOUT // 60} minutes, so it was stopped") from None
-        report = tmp / "data" / "script-output" / "factory-report.json"
-        if run.returncode or not report.exists():
-            raise Failed(f"Factorio made no report from {save.name}. The end of its log:\n" + "\n".join(run.stdout.splitlines()[-15:]))
-        return report.read_text(encoding="utf-8"), saved
+                 "--benchmark-ticks", str(ticks), "--disable-audio"],
+                stdin=subprocess.DEVNULL, stdout=lines, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            stop = time.monotonic() + timeout
+            try:
+                while run.poll() is None:
+                    if time.monotonic() > stop:
+                        raise Failed(f"Factorio was still running after {timeout / 60:.0f} minutes, so it was stopped")
+                    if still_running:
+                        still_running(results)
+                    try:
+                        run.wait(1)
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                if run.poll() is None:
+                    run.kill()
+                    run.wait()
+        if still_running:
+            still_running(results)  # once more, for what happened in the last second
+        result = results / output
+        if run.returncode or not result.exists():
+            raise Failed(f"Factorio made no report from {save.name}. The end of its log:\n"
+                         + "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]))
+        return result.read_text(encoding="utf-8"), saved
+
+
+def make_report(save, game):
+    """Run the report on a copy of the save. Returns (text of the report, when the save was made)."""
+    return run_game(save, game, {"control.lua": control_lua()}, "factory-report.json", TICKS)
 
 
 def report_for(slug, save, skip=()):

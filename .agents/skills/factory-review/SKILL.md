@@ -120,6 +120,17 @@ Be careful about two things:
 - **A condition on an unrelated signal can be a deliberate off switch.** Ask before calling it a mistake. The same goes for anything else `checks.py` finds.
 - **Say how sure you are.** Check game facts you aren't certain of on wiki.factorio.com, and say when something is from memory. If a reading looks odd in the same way everywhere, suspect the script before the factory. A game update can remove a field the script reads, and the value then just goes missing.
 
+## Look ahead, or try a change
+
+`py -I scripts/simulate.py --minutes 120` runs a copy of the save ahead in the real game and tells what happens: losses, stock and ore that run out, what slows down and why, flights, stuck research. Use it when the user asks what will happen, whether something will last, or whether a change is worth building. It takes a few minutes, so run it in the background if you can. A sandbox gets in the way as it does for `report.py`.
+
+- **Try a change before you recommend it:** write it as Lua in a temporary file and add `--change <file>`. It runs both versions and prints the difference. End the file with `assert`s that the buildings you meant were found, or a wrong position looks like "no effect".
+- **Simulate at least an hour.** A short run is flattered by what is already on belts and in chests. If something speeds up and then falls back, look at the end for the new limit.
+- **A paused platform stays paused.** To see it fly, unpause it in the change: `platform.paused = false`.
+- It uses the map's own save, not an autosave. Add `--save` for another one.
+
+Tell the user it was a simulation in which nobody plays, what you changed in it, and from which save. Say which of your advice was tried this way and which wasn't.
+
 ## Write it down
 
 In the map's folder:

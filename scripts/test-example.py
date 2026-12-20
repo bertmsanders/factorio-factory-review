@@ -81,6 +81,15 @@ def main():
         if before != after:
             sys.exit("FAILED: the example reports don't match example/make-example.py. Run it again")
 
+        # The sample simulation, which needs no map and no game.
+        run("scripts/simulate.py", "--read", "example/simulation.json", "--page", "simulation.html", expect=[
+            "Test ship is destroyed", "No iron plate left in storage on nauvis", "iron ore on nauvis: 60 -> 90", "wrote"])
+        if "Test ship is destroyed" not in (copy / "simulation.html").read_text(encoding="utf-8"):
+            sys.exit("FAILED: the page of the sample simulation doesn't tell its story")
+        run("scripts/simulate.py", "--read", "example/report-1.json", expect="isn't a file made with --out", fails=True)
+        run("scripts/simulate.py", "--minutes", "0", expect="--minutes needs a whole number from 1 to 1440", fails=True)
+        run("scripts/simulate.py", expect="no map is tracked yet", fails=True)
+
         run("scripts/compare.py", expect="no map is tracked yet", fails=True)
         run("scripts/report.py", expect="no map is tracked yet", fails=True)
         run("scripts/new-map.py", "example", expect="created maps/example")
