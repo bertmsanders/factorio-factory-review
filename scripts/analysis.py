@@ -14,6 +14,22 @@ STARVED = {"item_ingredient_shortage", "fluid_ingredient_shortage", "no_ingredie
 OFF = {"disabled_by_control_behavior", "disabled"}
 FULL = {"full_output", "waiting_for_space_in_destination"}
 
+# Statuses of machines that can't work however many there are, and what to do. {n} is how many of them.
+STOPPED = {
+    "no_power": "{n} no power. Check the poles and wires, and whether enough power is made.",
+    "not_plugged_in_electric_network": "{n} no power pole nearby. Place one.",
+    "low_power": "{n} too little power, so they are slow. Add power, or switch something else off.",
+    "no_fuel": "{n} no fuel. Check what feeds them.",
+    "frozen": "{n} frozen parts. Bring a heat pipe next to them, or make more heat.",
+    "no_minable_resources": "{n} nothing left to mine. Move them to new ore.",
+}
+
+# What offshore pumps bring up. Any other planet has water.
+PUMPED = {"vulcanus": "lava", "fulgora": "heavy-oil", "aquilo": "ammoniacal-solution"}
+
+# Foundries cast from these. Each plate they stand for takes 10, as in the recipes for casting plates.
+MOLTEN = {"molten-iron": "iron-plate", "molten-copper": "copper-plate"}
+
 # From this share of its maximum on, a group of machines counts as the limit. Never 100%, because
 # arms and belts cost a little time.
 BUSY = 0.9
@@ -110,29 +126,38 @@ class Surface:
                     status[k] = status.get(k, 0) + n
         return sum(status.values()), status
 
+    def pumps(self, fluid):
+        """(offshore pumps, {status: how many}) if they are what brings up a fluid on this planet, or None."""
+        planet = self.data.get("planet")
+        if not planet or PUMPED.get(planet, "water") != fluid:
+            return None
+        status = {}
+        for g in rows(self.data, "other"):
+            if g.get("type") == "offshore-pump":
+                for k, n in part(g, "status").items():
+                    status[k] = status.get(k, 0) + n
+        return sum(status.values()), status
+
     def waiting_for(self, item):
         """(how many machines are short of an item, what they make)."""
         short = [(part(g, "missing")[item], g["recipe"]) for g in self.crafting if part(g, "missing").get(item)]
         return sum(n for n, _ in short), [r for _, r in sorted(short, reverse=True)]
 
-    def ingredients(self, recipe):
-        """{item: how many for one craft}, from any machine that makes it."""
-        for g in self.crafting:
-            if g["recipe"] == recipe and g.get("crafts_per_min_max"):
-                return {i: n / g["crafts_per_min_max"] for i, n in part(g, "in_per_min_max").items()}
-        return {}
-
     def cost(self, item, raw, above=()):
-        """How much of a raw material is in one item, through everything it's made from."""
+        """How much of a raw material is in one item, through everything it's made from. Molten metal counts as the plates it could be."""
         if item == raw:
             return 1
+        if MOLTEN.get(item) == raw:
+            return 0.1
         if item in above:
             return 0
-        for g in self.makers.get(item, []):
-            if g["recipe"] == item and g.get("crafts_per_min_max") and g["out_per_min_max"][item] > 0:
-                per_craft = g["out_per_min_max"][item] / g["crafts_per_min_max"]
-                return sum(n * self.cost(i, raw, above + (item,)) for i, n in self.ingredients(item).items()) / per_craft
-        return 0
+        # The recipe that can make the most of it here. Its name often differs from the item, such as casting-steel.
+        # Recyclers are left out: what they take apart was made from something else.
+        makers = [g for g in self.makers.get(item, []) if g["out_per_min_max"][item] > 0 and not g["recipe"].endswith("-recycling")]
+        if not makers:
+            return 0
+        g = max(makers, key=lambda g: g["out_per_min_max"][item])
+        return sum(n * self.cost(i, raw, above + (item,)) for i, n in part(g, "in_per_min_max").items()) / g["out_per_min_max"][item]
 
 
 def count(status, names):
@@ -178,8 +203,15 @@ def step(report, surface, item):
     s = {"item": item, "made": made, "most": most, "machines": total, "next": None}
     if not groups:
         drills, status = surface.drills(item)
+        pumps = None if drills else surface.pumps(item)
+        if pumps:
+            s["machines"], s["working"], s["why"] = pumps[0], pumps[1].get("working", 0), "pumped"
+            return s
         s["machines"], s["working"] = drills, status.get("working", 0)
-        if drills:
+        stopped = count(status, STOPPED)
+        if stopped and stopped >= max(0.1 * drills, count(status, FULL)):
+            stop(s, status)
+        elif drills:
             s["why"] = "ore" if count(status, FULL) < 0.1 * drills else "delivery"
         else:
             s["why"] = "elsewhere" if any(item in other.makers for other in report.surfaces.values()) else "not made"
@@ -191,8 +223,11 @@ def step(report, surface, item):
         for k, n in part(g, "missing").items():
             missing[k] = missing.get(k, 0) + n
     s["working"], starved = status.get("working", 0), count(status, STARVED)
-    use = made / most if most else 0
-    if use >= BUSY:
+    use, stopped = made / most if most else 0, count(status, STOPPED)
+    # First, because more machines wouldn't work either. But a few of many don't hide what the others wait for.
+    if stopped > total / 2 or (stopped and use < BUSY and stopped >= max(0.1 * total, starved)):
+        stop(s, status)
+    elif use >= BUSY:
         s["why"] = "maximum"
     elif starved and missing:
         s["why"], s["next"] = "waiting", max(sorted(missing), key=missing.get)
@@ -203,6 +238,12 @@ def step(report, surface, item):
     else:
         s["why"] = "maximum"
     return s
+
+
+def stop(s, status):
+    """Note in a link that its machines can't work, with the most common reason."""
+    s["why"], s["status"] = "stopped", max(sorted(STOPPED), key=lambda k: status.get(k, 0))
+    s["stopped"] = status[s["status"]]
 
 
 def chain(report, surface, item):
@@ -218,6 +259,14 @@ def chain(report, surface, item):
 def advice(surface, s):
     """One sentence on the last link of a chain."""
     name = words(s["item"])
+    if s["why"] == "stopped":
+        text = f"{s['stopped']} of the {s['machines']} machines that make {name} " + STOPPED[s["status"]].format(n="has" if s["stopped"] == 1 else "have")
+        return text + (patches(surface, s["item"]) if s["status"] == "no_minable_resources" else "")
+    if s["why"] == "pumped":
+        if not s["machines"]:
+            return f"There is no offshore pump for {name}, and no machine makes it."
+        return (f"{name.capitalize()} comes from offshore pumps, and {s['working']} of {s['machines']} are working. "
+                "Look for a broken or missing pipe between them and the machines that wait, and add pumps if they all work.")
     if s["why"] == "maximum":
         text = f"The machines that make {name} are at their maximum"
         text += f": {number(s['made'])} of {number(s['most'])} a minute." if s["most"] else "."
@@ -260,8 +309,10 @@ def limits(report):
         made, used = surface.rate(pack), surface.rate(pack, "cons")
         if pack not in surface.makers and not missing.get(pack):
             continue  # shipped in, and there is enough
-        # How short the labs are of it: labs without it now, and how fast its stock falls.
-        short = missing.get(pack, 0) / total + (max(0, used - made) / used if used else 0)
+        # How short the labs are of it: labs without it now, and how fast its stock falls. The second can't be
+        # told for a pack that is shipped in, because the report doesn't say how much arrives.
+        falls = max(0, used - made) / used if used and pack in surface.makers else 0
+        short = missing.get(pack, 0) / total + falls
         steps = chain(report, surface, pack)
         chains.append({"pack": pack, "short": short, "made": made, "used": used, "steps": steps, "advice": advice(surface, steps[-1])})
     chains.sort(key=lambda c: -c["short"])

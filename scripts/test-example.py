@@ -81,6 +81,15 @@ def main():
         if before != after:
             sys.exit("FAILED: the example reports don't match example/make-example.py. Run it again")
 
+        # The sample simulation, which needs no map and no game.
+        run("scripts/simulate.py", "--read", "example/simulation.json", "--page", "simulation.html", expect=[
+            "Test ship is destroyed", "No iron plate left in storage on nauvis", "iron ore on nauvis: 60 -> 90", "wrote"])
+        if "Test ship is destroyed" not in (copy / "simulation.html").read_text(encoding="utf-8"):
+            sys.exit("FAILED: the page of the sample simulation doesn't tell its story")
+        run("scripts/simulate.py", "--read", "example/report-1.json", expect="isn't a file made with --out", fails=True)
+        run("scripts/simulate.py", "--minutes", "0", expect="--minutes needs a whole number from 1 to 1440", fails=True)
+        run("scripts/simulate.py", expect="no map is tracked yet", fails=True)
+
         run("scripts/compare.py", expect="no map is tracked yet", fails=True)
         run("scripts/report.py", expect="no map is tracked yet", fails=True)
         run("scripts/new-map.py", "example", expect="created maps/example")
@@ -209,6 +218,8 @@ def main():
         run("import-report.py", "bad.json", "--map", "фабрика-1", expect="UNIQUE constraint failed", fails=True)
         if json.loads((copy / "maps" / "фабрика-1" / "map.json").read_text(encoding="utf-8"))["seed"]:
             sys.exit("FAILED: a failed import stored the map's seed")
+        for script in ("checks", "page", "show", "compare"):  # that import left an empty history behind
+            run(f"scripts/{script}.py", "--map", "фабрика-1", expect="фабрика-1 has no snapshots yet", fails=True)
 
         # Two planets with the same network number, and one machine in two qualities.
         vulcanus, rare = json.loads(json.dumps(nauvis)), json.loads(json.dumps(nauvis["crafting"][0]))
@@ -291,6 +302,11 @@ def main():
         run("scripts/compare.py", "--map", "upgraded", expect=[
             "engine-unit (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-3) ===",
             "iron-plate 165 electronic-circuit 90 (55%)"])
+        # A save from before the first report, imported last. The newest is still the one with the most time played.
+        first["game"]["tick"] -= 600
+        (copy / "earlier.json").write_text(json.dumps(first), encoding="utf-8")
+        run("import-report.py", "earlier.json", "--map", "upgraded", expect="imported snapshot 3")
+        run("scripts/show.py", "--map", "upgraded", expect="upgraded snapshot 2")
         run("scripts/show.py", "--map", "upgraded", expect=[
             "low-density-structure level 1: 520 units left, 0.5 h", "processing-unit level 1: 300 units left, 0.3 h",
             "engine-unit 2 of 3 machines, room for 2355, but that includes the machines with a condition, 45 held by all 3"])

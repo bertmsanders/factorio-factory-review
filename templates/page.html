@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Filled in by scripts/page.py, which puts the data where it says DATA below. -->
+<!-- Filled in by scripts/page.py, for reports and for scripts/simulate.py, which puts the data where it says DATA below. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -64,6 +64,10 @@
   th { font-weight: 500; color: var(--soft); border-top: 0; font-size: 13px; }
   th:first-child, td:first-child { text-align: left; }
   .scroll { overflow-x: auto; }
+  .story .line { display: grid; grid-template-columns: 56px 1fr; gap: 12px; margin: 4px 0; font-variant-numeric: tabular-nums; }
+  .story .line span:first-child { text-align: right; }
+  .story p, .story .line { overflow-wrap: anywhere; }
+  .story h3 { margin: 18px 0 6px; }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
 
   .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
@@ -104,10 +108,23 @@ function svg(tag, attributes, text) {
 const words = s => s.replaceAll("-", " ");
 const number = x => x.toLocaleString("en", {maximumFractionDigits: Math.abs(x) >= 10 ? 0 : 1});
 
+// ---------------------------------------------------------------- what happens in a simulation
+const lines = list => el("div", {class: "card"}, list.map(l => Array.isArray(l)
+  ? el("div", {class: "line"}, el("span", {class: "soft"}, l[0]), el("span", {}, l[1])) : el("p", {}, l)));
+const parts = list => list.map((p, i) => [i ? el("h3", {}, p.title) : null, lines(p.lines)]).flat();
+function story(list, change) {
+  if (!list) return null;
+  return el("section", {class: "story"},
+    change ? [el("h2", {}, change.title), lines(change.lines)] : null,
+    el("h2", {}, list[0].title), parts(list),
+    change ? el("details", {}, el("summary", {}, "What happens with the change"), parts(change.story)) : null);
+}
+
 // ---------------------------------------------------------------- limits
 const WHY = {
   maximum: "at its maximum", ore: "all drills busy", delivery: "made, but not arriving", "switched off": "switched off",
   elsewhere: "made elsewhere", "not made": "not made", waiting: "waiting for the next",
+  stopped: "can't work", pumped: "from offshore pumps",
 };
 function chain(c) {
   const links = [];
@@ -181,6 +198,7 @@ function finding(f, hidden) {
     box);
 }
 function checks(c) {
+  if (!c) return null;
   const tips = c.open.filter(f => f.level === "tip"), rest = c.open.filter(f => f.level !== "tip");
   const hidden = [...c.accepted, ...c.ignored];
   return el("section", {},
@@ -275,9 +293,9 @@ function charts(g) {
 document.title = `${DATA.name}: factory report`;
 document.getElementById("main").append(
   el("header", {}, el("h1", {}, DATA.name),
-    el("p", {class: "soft"}, `${DATA.hours} hours played · snapshot ${DATA.snapshot}` + (DATA.before ? ` compared with ${DATA.before}` : "") + ` · page made ${DATA.made}`)),
+    el("p", {class: "soft"}, DATA.subtitle ?? `${DATA.hours} hours played · snapshot ${DATA.snapshot}` + (DATA.before ? ` compared with ${DATA.before}` : "") + ` · page made ${DATA.made}`)),
   el("div", {class: "tiles"}, DATA.tiles.map(t => el("div", {class: "card"}, el("div", {class: "small soft"}, t.label), el("div", {class: "value"}, t.value), t.note ? el("div", {class: "small soft"}, t.note) : null))),
-  ...[limits(DATA.limit), checks(DATA.checks), changes(DATA.changes), ...DATA.charts.map(charts)].filter(Boolean));
+  ...[story(DATA.story, DATA.change), limits(DATA.limit), checks(DATA.checks), changes(DATA.changes), ...DATA.charts.map(charts)].filter(Boolean));
 if (DATA.token && sessionStorage.getItem("open")) {
   for (const name of JSON.parse(sessionStorage.getItem("open"))) document.querySelector(`details[data-list="${name}"]`)?.setAttribute("open", "");
   scrollTo(0, Number(sessionStorage.getItem("at")));

@@ -1,7 +1,7 @@
 """Compare two snapshots. Usage: scripts/compare.py [before after] [--map slug] [--surface name]   (default: the last two, nauvis)"""
 import sqlite3, sys, json, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import maps
+import analysis, maps
 args = sys.argv[1:]
 slug = maps.choose(maps.take_option(args, "--map"))
 surface = maps.take_option(args, "--surface") or "nauvis"
@@ -129,9 +129,6 @@ if PA and PB:
             print(f"{k[0]:28s} {k[1]:22s} " + "  ".join(f"{at[0]},{at[1]} (n={at[2]}): {done[at] / total:.0%}" for at in sorted(done, key=done.get, reverse=True)))
 
 # Where materials went. Finished crafts include free ones from productivity, which used nothing.
-MADE = {}
-for c in FB.get("crafting") or []:
-    if c.get("crafts_per_min_max") and c["recipe"] in (c.get("out_per_min_max") or {}): MADE.setdefault(c["recipe"], c)
 def needs(c): return {i: n / c["crafts_per_min_max"] for i, n in (c.get("in_per_min_max") or {}).items()} if c.get("crafts_per_min_max") else {}
 def users(item):
     use = {}
@@ -139,11 +136,7 @@ def users(item):
         crafts = worked(k)[0]
         if crafts > 0 and needs(c).get(item): use[k[0]] = use.get(k[0], 0) + crafts / (1 + c["avg_productivity"]) * needs(c)[item] / minutes
     return use
-def cost(item, raw, above=()):
-    """How much of a raw material is in one item, through everything it's made from."""
-    if item == raw: return 1
-    if item not in MADE or item in above: return 0
-    return sum(n * cost(i, raw, above + (item,)) for i, n in needs(MADE[item]).items()) / (MADE[item]["out_per_min_max"][item] / MADE[item]["crafts_per_min_max"])
+NOW = analysis.Surface(FB)
 def total(S, item, side, kind="items"): return part(part(part(S, "totals"), kind), item).get(side)
 def between(item, side, kind="items"):
     x, y = total(FA, item, side, kind), total(FB, item, side, kind)
@@ -178,8 +171,8 @@ if minutes > 0:
     pile = []
     for i in OB:
         gain = OB[i] - OA.get(i, 0)
-        if gain > 0 and i in MADE:
-            raws = {r: gain * cost(i, r) / minutes for r in ("iron-plate", "copper-plate", "stone", "plastic-bar") if r != i}
+        if gain > 0 and i in NOW.makers:
+            raws = {r: gain * NOW.cost(i, r) / minutes for r in ("iron-plate", "copper-plate", "stone", "plastic-bar") if r != i}
             if max(raws.values()) >= 5: pile.append((sum(raws.values()), i, gain, raws))
     for _, i, gain, raws in sorted(pile, reverse=True)[:20]:
         x = OUT.get(i)

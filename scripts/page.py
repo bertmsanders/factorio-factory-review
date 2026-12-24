@@ -98,7 +98,6 @@ def render(data, token=None):
 def live(slug, sid=None, earlier=None):
     """A web server for a page only this computer can reach, whose buttons save to the map's checks.json."""
     token = secrets.token_urlsafe(16)
-    saving = threading.Lock()  # each decision reads the file and writes it back
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def answer(self, code, kind, text):
@@ -144,8 +143,7 @@ def live(slug, sid=None, earlier=None):
                 return self.answer(400, "text/plain", "bad request")
             try:
                 report, before = analysis.load(slug, sid, earlier)
-                with saving:
-                    done = checks.decide(slug, action, wanted, why.strip()[:500], report, checks.run(report, before))
+                done = checks.decide(slug, action, wanted, why.strip()[:500], report, checks.run(report, before))
                 self.answer(200, "text/plain", done)
             except (checks.Refused, SystemExit) as e:
                 self.answer(409, "text/plain", str(e))
