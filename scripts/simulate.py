@@ -265,6 +265,15 @@ def charge(result, surface):
             if ((s["surfaces"] or {}).get(surface) or {}).get("accumulators")]
 
 
+def ships(result):
+    """{key: (name to show, measurements)} for each platform. Platforms with the same name get their number as well."""
+    found = result["ships"] or {}
+    # Files made before platforms had a key hold {name: measurements}.
+    found = {key: {"name": key, "log": s} if isinstance(s, list) else s for key, s in found.items()}
+    names_ = [s["name"] for s in found.values()]
+    return {key: (s["name"] if names_.count(s["name"]) == 1 else f"{s['name']} ({key})", s["log"]) for key, s in found.items()}
+
+
 def ship_lost(result, log):
     """Is the platform gone before the end? The last measurement of ships is up to half a minute earlier."""
     return log[-1]["minute"] < result["minutes"] - 1
@@ -273,10 +282,10 @@ def ship_lost(result, log):
 def timeline(result):
     """[(minute, text)] of everything worth telling, in order. Losses are put together for each 5 minutes."""
     lines, groups = [], {}
-    lost, rebuilt = result["lost"] or {}, result["rebuilt"] or {}
+    lost, rebuilt, platforms_ = result["lost"] or {}, result["rebuilt"] or {}, ships(result)
     for e in result["events"] or []:
         minute, what = e["minute"], e["what"]
-        log = (result["ships"] or {}).get(e.get("name")) if what == "ship" else None
+        ship, log = platforms_.get(e.get("ship", e.get("name")), (e.get("name"), None)) if what == "ship" else (None, None)
         if log and ship_lost(result, log) and minute > log[-1]["minute"]:
             continue  # the game also changes the state of a ship that has just been destroyed
         if what == "lost" and rebuilt.get(f"{e['surface']}|{e['name']}", 0) >= 0.9 * lost[f"{e['surface']}|{e['name']}"]:
@@ -289,9 +298,9 @@ def timeline(result):
         elif what == "player died":
             lines.append((minute, "Your character died"))
         elif what == "ship" and e["to"] in FLYING and e["from"] not in FLYING:
-            lines.append((minute, f"{e['name']} leaves"))
+            lines.append((minute, f"{ship} leaves"))
         elif what == "ship" and e.get("at") and e["from"] in FLYING:
-            lines.append((minute, f"{e['name']} arrives at {plain(e['at'])}"))
+            lines.append((minute, f"{ship} arrives at {plain(e['at'])}"))
     platforms = {name: s["platform"] for sample in result["samples"] for name, s in (sample["surfaces"] or {}).items() if s.get("platform")}
     for (_, surface), events in groups.items():
         kinds = {}
@@ -308,7 +317,7 @@ def timeline(result):
         if gone is not None:
             lines.append((gone, f"No {plain(name)} left in storage on {surface}"))
     lines += [(m, f"Power on {surface}: {text}") for m, surface, text in power_trouble(result)]
-    for name, log in (result["ships"] or {}).items():
+    for name, log in platforms_.values():
         if ship_lost(result, log):
             lines.append((log[-1]["minute"], f"{name} is destroyed"))
         empty = next((s["minute"] for s in log if s["turrets"] and s["empty"] == s["turrets"]), None)
@@ -376,16 +385,16 @@ def story(result):
     rebuilt = result["rebuilt"] or {}
     part("Lost", more([f"{some(name, n)} on {surface}" + (f", {rebuilt[key]:,} built there" if key in rebuilt else "")
                        for key, n in sorted((result["lost"] or {}).items(), key=lambda i: -i[1]) for surface, name in [key.split("|")]], 12))
-    ships = []
-    for name, log in (result["ships"] or {}).items():
+    fleet = []
+    for name, log in ships(result).values():
         first, last = log[0], log[-1]
         where = "destroyed" if ship_lost(result, log) else f"at {plain(last['at'])}" if last.get("at") else "still flying"
         guns = f", least ammo in turrets {min(s['rounds'] for s in log):,} (now {last['rounds']:,})" if first["turrets"] else ", no gun turrets"
         stay, place = longest_stay(log)
         if any(not s.get("at") for s in log) and stay >= 20:
             where += f", waited {stay:.0f} minutes at {plain(place)}"
-        ships.append(f"{name}: {where}, floor tiles {first['tiles']:,} -> {last['tiles']:,}, buildings {first['buildings']:,} -> {last['buildings']:,}{guns}")
-    part("Platforms", ships)
+        fleet.append(f"{name}: {where}, floor tiles {first['tiles']:,} -> {last['tiles']:,}, buildings {first['buildings']:,} -> {last['buildings']:,}{guns}")
+    part("Platforms", fleet)
     launches = {}
     for e in result["events"] or []:
         if e["what"] == "rocket launched":
@@ -429,12 +438,12 @@ def charts(result, changed=None):
     science = [(s, n) for s in surfaces(result) for n in names(result, s, "made") if n.endswith("science-pack")]
     groups.append(group("Science", "Packs made a minute.", [chart(f"{plain(n)} on {s}", "a minute", rates(series(result, s, "made", n))) for s, n in science]))
     groups.append(group("Accumulators", "Charge. At 0 the power fails.", [chart(s, "%", [(m, 100 * c) for m, c in charge(result, s)]) for s in surfaces(result) if charge(result, s)]))
-    ships = []
-    for name, log in (result["ships"] or {}).items():
-        ships += [chart(f"{name}: floor tiles", "tiles", [(s["minute"], s["tiles"]) for s in log])]
+    fleet = []
+    for name, log in ships(result).values():
+        fleet += [chart(f"{name}: floor tiles", "tiles", [(s["minute"], s["tiles"]) for s in log])]
         if any(s["turrets"] for s in log):
-            ships += [chart(f"{name}: ammo in turrets", "magazines", [(s["minute"], s["rounds"]) for s in log])]
-    groups.append(group("Platforms", "", ships))
+            fleet += [chart(f"{name}: ammo in turrets", "magazines", [(s["minute"], s["rounds"]) for s in log])]
+    groups.append(group("Platforms", "", fleet))
     return [g for g in groups if g["charts"]]
 
 
@@ -451,15 +460,15 @@ def compared(result, changed):
 def page_data(result, changed):
     """What templates/page.html needs to show a simulation."""
     last = result["samples"][-1]
-    ships = result["ships"] or {}
+    fleet = ships(result)
     tiles = [
         {"label": "Simulated", "value": f"{result['minutes'] / 60:g} h", "note": f"from the save of {result['saved']}"},
         {"label": "Buildings lost", "value": f"{sum((result['lost'] or {}).values()):,}", "note": ""},
         {"label": "Stock that runs out", "value": str(len(running_out(result))), "note": "within a day"},
         {"label": "Made much slower", "value": str(len(slowed(result))), "note": "at the end"},
         {"label": "Research", "value": plain(last["research"].get("current") or "none"), "note": f"{last['research']['queue']} in the queue"}]
-    if ships:
-        tiles.append({"label": "Platforms destroyed", "value": str(sum(ship_lost(result, log) for log in ships.values())), "note": f"of {len(ships)}"})
+    if fleet:
+        tiles.append({"label": "Platforms destroyed", "value": str(sum(ship_lost(result, log) for _, log in fleet.values())), "note": f"of {len(fleet)}"})
 
     def told(r):
         # The timeline as [minute, text], so that the page can line them up.

@@ -94,6 +94,8 @@ SELECT snapshot_id, prod_10m, cons_10m, prod_1h, cons_1h FROM item_rates WHERE i
 - **No condition doesn't mean no limit.** An assembler also stops when its output chest is full: see `room_uncapped` in `output_chests`. And a condition doesn't mean a low limit, so check its number.
 - **Who used a material is worked out from finished crafts,** in `compare.py`. It leaves out machines that were built, removed, upgraded or given another recipe between the reports, and lists them under the table. A recipe with machines in that list used more than it says.
 - **Reports made before mod version 0.3.1 miss a few things.** Requests ignore the multiplier of their group, the power peak leaves out buildings above normal quality, heating towers count as nuclear reactors, and an assembler counts as capped if just one of its inserters is.
+- **Mined ore isn't all taken from the ground.** A big drill takes half, and a better one less. `drain` in the `mining` section of `raw_json` says how much, for hours of ore left. Older reports don't have it, so hours for big drills read too low there.
+- **Networks can change places between reports,** so `network_idx` isn't a name. `oldest_roboport` in the `logistics` section of `raw_json` tells them apart.
 - **`missing_json` is a count of machines** short of each ingredient, not an amount.
 - **`heat_mw` is low between fuel cells,** because a reactor's neighbour bonus only counts while its neighbours burn. Use `heat_full_mw` for what the plant can do. `limit_mw` uses that too.
 - **The oldest point of `production_history` is only partly covered** when the game is younger than the window, so it reads low. Points are averages, so a short stop shows as a dip.

@@ -6,12 +6,12 @@ args = sys.argv[1:]
 slug = maps.choose(maps.take_option(args, "--map"))
 surface = maps.take_option(args, "--surface") or "nauvis"
 db = sqlite3.connect(maps.database(slug))
-ids = [r[0] for r in db.execute("select id from snapshots order by id")]
+ids = [r[0] for r in db.execute("select id from snapshots order by game_tick")]  # an older save can be imported later
 if len(args) > 1 or not all(x.isdigit() for x in args):
     sys.exit(__doc__)
 sid = int(args[0]) if args else ids[-1]
 if sid not in ids:
-    sys.exit(f"{slug} has snapshots {ids}")
+    sys.exit(f"{slug} has snapshots {sorted(ids)}")
 print(slug, "snapshot", sid)
 print("=== reserves (top 50)")
 for r in db.execute("select surface, item, count from reserves where snapshot_id=? order by count desc limit 50", (sid,)): print(r)

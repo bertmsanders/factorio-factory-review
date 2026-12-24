@@ -20,6 +20,7 @@ import os
 import pathlib
 import re
 import sys
+import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import maps
@@ -35,8 +36,11 @@ SLOTS = {
     "centrifuge": 2, "rocket-silo": 4, "foundry": 4, "electromagnetic-plant": 5, "cryogenic-plant": 8, "biochamber": 4, "crusher": 2,
 }
 
+LOCK = threading.RLock()  # for checks.json: page.py answers several requests at once
+
+
 class Refused(Exception):
-    """A decision that can't be saved. The text says why."""
+    """A decision that can't be read or saved. The text says why."""
 
 
 RULES = {}  # {name: (what it looks for, function)}, in the order to show them
@@ -83,6 +87,18 @@ def counted(status_rows, names_):
             name = g.get("machine") or g.get("drill") or g.get("name")
             out[name] = out.get(name, 0) + n
     return out
+
+
+def group_key(g):
+    """What tells a group of machines apart: rail:assembling-machine-2, and :rare after it for rare machines."""
+    quality = g.get("machine_quality") or "normal"
+    return f"{g['recipe']}:{g['machine']}" + ("" if quality == "normal" else f":{quality}")
+
+
+def machines_for(g):
+    """rail machines, or rail machines of rare quality"""
+    quality = g.get("machine_quality") or "normal"
+    return f"{words(g['recipe'])} machines" + ("" if quality == "normal" else f" of {quality} quality")
 
 
 def buildings(look):
@@ -250,18 +266,18 @@ def no_recipe(look):
 def stuck(look):
     if look.minutes < 10:
         return
-    before = {(g["recipe"], g["machine"], g.get("machine_quality")): g for g in look.old.crafting}
+    before = {group_key(g): g for g in look.old.crafting}
     # Machines that get nothing because the inserter in front of them has a condition.
     held = {part(e, "drop").get("recipe") for e in rows(part(look.data, "circuit_controlled"), "entities") if e.get("status") in OFF}
     for g in look.s.crafting:
-        old = before.get((g["recipe"], g["machine"], g.get("machine_quality")))
+        old = before.get(group_key(g))
         if not old or g["recipe"] in held or g.get("finished") is None or g["finished"] != old.get("finished") or g["count"] != old["count"]:
             continue
         if count(part(g, "status"), STARVED) == g["count"] and part(g, "missing"):
             missing = part(g, "missing")
             wanted = look.s.waiting_for(g["recipe"])[0]
             at = part(g, "sample_starved")
-            yield found(f"{g['recipe']}:{g['machine']}", f"{several(g['count'], 'machine')} for {words(g['recipe'])} made nothing in {look.minutes:.0f} minutes: no {names(sorted(missing, key=missing.get, reverse=True))}",
+            yield found(group_key(g), f"{several(g['count'], 'machine')} for {words(g['recipe'])} made nothing in {look.minutes:.0f} minutes: no {names(sorted(missing, key=missing.get, reverse=True))}",
                         "Check that it's on the right belt, that the inserter can reach, and that something makes it.",
                         "warning" if wanted else "tip", at=[(at["x"], at["y"])] if at else ())
 
@@ -285,13 +301,14 @@ def uneven_supply(look):
 
 @rule("uneven-work", "Machines for the same item where some do far more than others")
 def uneven_work(look):
-    def places(s):
-        return {(g["recipe"], g["machine"]): {(p["x"], p["y"], p["count"]): p["finished"] for p in rows(g, "places")} for g in s.crafting}
+    def places(g):
+        return {(p["x"], p["y"], p["count"]): p["finished"] for p in rows(g, "places")}
     if not look.old:
         return
-    before = places(look.old)
+    before = {group_key(g): places(g) for g in look.old.crafting}
     switched = [(e.get("recipe") or part(e, "pickup").get("recipe"), e["x"], e["y"]) for e in rows(part(look.data, "circuit_controlled"), "entities") if e.get("status") in OFF]
-    for key, now in places(look.s).items():
+    for g in look.s.crafting:
+        key, now = group_key(g), places(g)
         # Only where nothing was built or removed in between.
         if len(now) < 2 or set(now) != set(before.get(key, {})):
             continue
@@ -302,11 +319,10 @@ def uneven_work(look):
         share = {at: d / total / (at[2] / n) for at, d in done.items()}
         least = min(share, key=share.get)
         # Where the idle ones are switched off, that's a choice and not a fault.
-        if any(r == key[0] and abs(x - least[0]) <= 20 and abs(y - least[1]) <= 20 for r, x, y in switched):
+        if any(r == g["recipe"] and abs(x - least[0]) <= 20 and abs(y - least[1]) <= 20 for r, x, y in switched):
             continue
-        starved = sum(count(part(g, "status"), STARVED) for g in look.s.crafting if (g["recipe"], g["machine"]) == key)
-        if starved and max(share.values()) > 1.2 and share[least] < 0.25:
-            yield found(f"{key[0]}:{key[1]}", f"Some {words(key[0])} machines do far less than the others: those near {least[0]}, {least[1]} made {done[least] / total:.0%}",
+        if count(part(g, "status"), STARVED) and max(share.values()) > 1.2 and share[least] < 0.25:
+            yield found(key, f"Some {machines_for(g)} do far less than the others: those near {least[0]}, {least[1]} made {done[least] / total:.0%}",
                         f"That is {least[2]} of the {n} machines. Compare what reaches them with what reaches the busy ones.", "tip", at=[least[:2]])
 
 
@@ -324,7 +340,7 @@ def empty_slots(look):
         item = made[0]
         if look.s.rate(item) >= BUSY * look.s.most(item) and count(part(g, "status"), {"working"}) >= BUSY * g["count"]:
             stock = [f"{number(n)} {words(m)}" for m, n in have.items() if n]
-            yield found(f"{g['recipe']}:{g['machine']}", f"The {words(g['recipe'])} machines are at their maximum, with {free} of {slots} module slots empty",
+            yield found(group_key(g), f"The {machines_for(g)} are at their maximum, with {free} of {slots} module slots empty",
                         "Speed modules make them faster." + (f" You have {names(stock)} in the robot network." if stock else "") + " They use more power, so check that too.", "tip", free)
 
 
@@ -333,7 +349,7 @@ def speed_and_quality(look):
     for g in look.s.crafting:
         modules = part(g, "modules")
         if any(m.startswith("quality-module") for m in modules) and any(m.startswith("speed-module") for m in modules):
-            yield found(f"{g['recipe']}:{g['machine']}", f"The {words(g['recipe'])} machines have both speed and quality modules",
+            yield found(group_key(g), f"The {machines_for(g)} have both speed and quality modules",
                         "Speed modules lower the chance of better quality. Use one or the other in each machine.", "tip")
 
 
@@ -345,7 +361,8 @@ def speed_and_quality(look):
 def empty_drill(look):
     drills = rows(look.data, "drills_without_ore")
     if drills:
-        yield found("all", f"{several(len(drills), 'drill')} with nothing left to mine", "Pick them up and use them elsewhere.", "tip", len(drills), [(d["x"], d["y"]) for d in drills])
+        n = look.data.get("drills_without_ore_count") or len(drills)  # the list stops at 25
+        yield found("all", f"{several(n, 'drill')} with nothing left to mine", "Pick them up and use them elsewhere.", "tip", n, [(d["x"], d["y"]) for d in drills])
 
 
 @rule("ore-low", "Ore that runs out soon at the present rate")
@@ -356,7 +373,10 @@ def ore_low(look):
             continue
         drills = [d for d in rows(look.data, "mining") if d.get("resource") == o["resource"]]
         bonus = max((d.get("avg_productivity") or 0 for d in drills), default=0)
-        hours = o["amount"] * (1 + bonus) / rate / 60
+        # A big drill takes only half of what it mines out of the ground, and a better one less. Older reports don't say.
+        power = sum(d["count"] * d["speed"] for d in drills if d.get("speed"))
+        drain = sum(d["count"] * d["speed"] * d["drain"] for d in drills if d.get("speed")) / power if power else 1
+        hours = o["amount"] * (1 + bonus) / (rate * drain) / 60
         if hours < 30:
             yield found(o["resource"], f"{words(o['resource']).capitalize()} under the drills lasts about {number(hours)} more hours",
                         f"Less than that for some drills, because the ore isn't spread evenly.{patches(look.s, o['resource'])}", "problem" if hours < 10 else "warning", 1 / max(hours, 0.01))
@@ -423,6 +443,8 @@ def belt_emptying(look):
 @rule("power-short", "Too little power, or close to it")
 def power_short(look):
     plant = part(look.data, "nuclear")
+    # The report has one limit for all reactors of a planet, so with turbines on two networks it can't tell whose it is.
+    nuclear = [n for n in rows(look.data, "electric") if any("turbine" in k for k in part(n, "output"))]
     for n in rows(look.data, "electric"):
         if "demand" not in n or n["demand"] < 1e5:
             continue
@@ -430,15 +452,16 @@ def power_short(look):
         # The game adds up the turbines, but they can't make more than the heat exchangers give them.
         turbines = (plant.get("turbine_max_mw") or 0) * 1e6
         limit = (plant.get("limit_mw") or 0) * 1e6
-        if limit and limit < turbines and any("turbine" in k for k in part(n, "output")):
-            most, why = most - turbines + limit, " The turbines could make more than the heat exchangers and reactors behind them can give, so more turbines won't help."
+        if limit and limit < turbines and nuclear == [n]:
+            most, why = max(most - turbines + limit, 0), " The turbines could make more than the heat exchangers and reactors behind them can give, so more turbines won't help."
         peak = max(n.get("peak_1h") or 0, n["demand"])
         if n["satisfaction"] < 0.99:
-            yield found(f"network-{n['id']}", f"Power is short: only {n['satisfaction']:.0%} of what is asked for",
+            # Not the key of the warning below, so that accepting that one doesn't hide this.
+            yield found(f"short-{n['id']}", f"Power is short: only {n['satisfaction']:.0%} of what is asked for",
                         f"{number(n['demand'] / 1e6)} MW is asked for. Everything runs slower until you add power or switch something off.{why}", "problem", 1 / max(n["satisfaction"], 0.01))
         elif peak > 0.9 * most:
             yield found(f"network-{n['id']}", f"Power is nearly used up: a peak of {number(peak / 1e6)} of {number(most / 1e6)} MW in the last hour",
-                        f"Add power before you build more.{why}", size=peak / most)
+                        f"Add power before you build more.{why}", size=peak / max(most, 1))
 
 
 @rule("accumulators-low", "Accumulators that are nearly empty")
@@ -446,7 +469,7 @@ def accumulators_low(look):
     n = sum(o["count"] for o in rows(look.data, "other") if o.get("type") == "accumulator")
     charge = look.data.get("accumulator_charge")
     if n and charge is not None and charge < 0.2:
-        yield found("all", f"The {n} accumulators are only {charge:.0%} full", "Normal at the end of a night on solar power. At any other time, power is short.", size=1 - charge)
+        yield found("all", f"The {n} accumulators are only {charge:.0%} full", "Normal at the end of a night on solar power. At any other time, power is short.", size=1 / max(charge, 0.01))
 
 
 @rule("steam-low", "Nearly no steam left behind the nuclear plant")
@@ -454,7 +477,8 @@ def steam_low(look):
     plant = part(look.data, "nuclear")
     tanks = part(plant, "steam_tanks")
     if rows(plant, "reactors") and tanks.get("capacity") and tanks["steam"] < 0.15 * tanks["capacity"]:
-        yield found("all", f"The steam tanks are only {tanks['steam'] / tanks['capacity']:.0%} full", "If that is normal for your fuel control, accept it. If not, check that the reactors get fuel cells.", size=1)
+        full = tanks["steam"] / tanks["capacity"]
+        yield found("all", f"The steam tanks are only {full:.0%} full", "If that is normal for your fuel control, accept it. If not, check that the reactors get fuel cells.", size=1 / max(full, 0.01))
 
 
 # ----------------------------------------------------------------------------
@@ -473,14 +497,19 @@ def request_unfilled(look):
 
 @rule("robots-busy", "Too few robots, or too few places to charge them")
 def robots_busy(look):
+    # Requests the networks have the items for. Which network they belong to isn't in the report.
+    late = sum(max(0, min(u["short"] - (u.get("on_the_way") or 0), u.get("network_stock") or 0)) for u in rows(part(look.data, "unmet_requests"), "items"))
     for i, n in enumerate(rows(look.data, "logistics"), 1):
+        # The number is only its place in this report. Its oldest roboport tells it apart, but older reports don't have that.
+        oldest = part(n, "oldest_roboport")
+        key = f"{oldest['x']},{oldest['y']}" if oldest else i
         total, waiting = n.get("logistic_total") or 0, n.get("waiting_to_charge") or 0
         if waiting >= max(10, 0.05 * (total + (n.get("construction_total") or 0))):
             queue = part(n, "longest_queue")
-            yield found(f"charging-{i}", f"{waiting} robots queue to charge in robot network {i}", "Add roboports where they queue.", size=waiting,
+            yield found(f"charging-{key}", f"{waiting} robots queue to charge in robot network {i}", "Add roboports where they queue.", size=waiting,
                         at=[(queue["x"], queue["y"])] if "x" in queue else ())
         elif total >= 20 and not n.get("logistic_idle"):
-            yield found(f"idle-{i}", f"All {total} logistic robots of robot network {i} are busy", "Deliveries are waiting. Add robots, or move the busiest items to belts.", size=1)
+            yield found(f"idle-{key}", f"All {total} logistic robots of robot network {i} are busy", "Deliveries are waiting. Add robots, or move the busiest items to belts.", size=1 + late)
 
 
 @rule("storage-full", "A landing pad or platform hub without room")
@@ -501,9 +530,15 @@ def storage_full(look):
 @rule("turret", "Turrets without power, ammo or fluid")
 def turret(look):
     for t in rows(part(look.data, "defense"), "turret_problems"):
-        ammo = t.get("ammo")
-        what_ = f"has {number(ammo)} rounds left" if ammo is not None and ammo < 10 else words((t.get("status") or "has a problem").replace("_", " "))
-        yield found(f"{t['x']},{t['y']}", f"The {words(t['name'])} at {t['x']}, {t['y']}: {what_}", "Check its ammo, power or pipe.", "problem", at=[(t["x"], t["y"])])
+        ammo, status = t.get("ammo"), t.get("status")
+        # Inserters load 10 rounds into a gun turret and 5 shells into artillery, so just under that is still full.
+        limit = 2 if t["name"] == "artillery-turret" else 5
+        low = ammo is not None and ammo < limit
+        if not low and status in ("working", "normal"):
+            continue  # reports from older versions of the script list it too soon
+        size = limit - ammo if low else 1 if status == "low_power" else 2
+        what_ = f"has {several(ammo, 'round')} left" if low else words((status or "has a problem").replace("_", " "))
+        yield found(f"{t['x']},{t['y']}", f"The {words(t['name'])} at {t['x']}, {t['y']}: {what_}", "Check its ammo, power or pipe.", "problem", size, at=[(t["x"], t["y"])])
 
 
 ROBOTS = {"construction-robot", "logistic-robot"}
@@ -648,18 +683,39 @@ def decisions(slug):
     if not file.exists():
         return {"accepted": {}, "ignored": {}}
     try:
-        data = json.loads(file.read_text(encoding="utf-8"))
-        return {kind: dict(data.get(kind) or {}) for kind in ("accepted", "ignored")}
+        with LOCK:
+            text = file.read_text(encoding="utf-8")
+    except OSError as error:
+        raise Refused(f"can't read {file} now: {error.strerror}. Try again") from None
+    try:
+        data = json.loads(text)
+        return {kind: {current(i, x): x for i, x in (data.get(kind) or {}).items()} for kind in ("accepted", "ignored")}
     except (ValueError, AttributeError, TypeError) as error:
         # Never carry on as if there were none: the next decision would then overwrite them all.
         raise Refused(f"can't read {file}: {error}. Fix it, or delete it to start again") from None
 
 
+def current(id_, entry):
+    """The id a finding has now. A power shortage used to share its id with the warning that power is nearly used up."""
+    rule_, _, key = id_.rpartition("/")
+    if rule_.startswith("power-short/") and key.startswith("network-") and entry.get("title", "").startswith("Power is short"):
+        return f"{rule_}/short-{key[len('network-'):]}"
+    return id_
+
+
 def save(slug, data):
     file = decisions_file(slug)
     new = file.with_suffix(".json.new")
-    new.write_bytes((json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
-    os.replace(new, file)  # all or nothing, so a crash can't leave half a file
+    try:
+        with LOCK:
+            new.write_bytes((json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
+            os.replace(new, file)  # all or nothing, so a crash can't leave half a file
+    except OSError as error:  # Windows doesn't replace a file that another program has open
+        try:
+            new.unlink()
+        except OSError:
+            pass
+        raise Refused(f"can't save {file}: {error.strerror}. Try again") from None
 
 
 def sort_out(findings, data):
@@ -680,7 +736,12 @@ def sort_out(findings, data):
 
 
 def decide(slug, action, wanted, why, report, findings):
-    """Accept, ignore or undo. Returns what to tell the user. Raises Refused if there's no such finding."""
+    """Accept, ignore or undo. Returns what to tell the user. Raises Refused if there's no such finding, or it can't be saved."""
+    with LOCK:  # from reading the file to writing it back, so that two decisions at once are both kept
+        return decide_alone(slug, action, wanted, why, report, findings)
+
+
+def decide_alone(slug, action, wanted, why, report, findings):
     data = decisions(slug)
     if action == "undo":
         kinds = [k for k in ("accepted", "ignored") if wanted in data[k]]

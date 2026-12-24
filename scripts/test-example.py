@@ -218,6 +218,8 @@ def main():
         run("import-report.py", "bad.json", "--map", "фабрика-1", expect="UNIQUE constraint failed", fails=True)
         if json.loads((copy / "maps" / "фабрика-1" / "map.json").read_text(encoding="utf-8"))["seed"]:
             sys.exit("FAILED: a failed import stored the map's seed")
+        for script in ("checks", "page", "show", "compare"):  # that import left an empty history behind
+            run(f"scripts/{script}.py", "--map", "фабрика-1", expect="фабрика-1 has no snapshots yet", fails=True)
 
         # Two planets with the same network number, and one machine in two qualities.
         vulcanus, rare = json.loads(json.dumps(nauvis)), json.loads(json.dumps(nauvis["crafting"][0]))
@@ -300,6 +302,11 @@ def main():
         run("scripts/compare.py", "--map", "upgraded", expect=[
             "engine-unit (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-2), iron-gear-wheel (2 assembling-machine-3) ===",
             "iron-plate 165 electronic-circuit 90 (55%)"])
+        # A save from before the first report, imported last. The newest is still the one with the most time played.
+        first["game"]["tick"] -= 600
+        (copy / "earlier.json").write_text(json.dumps(first), encoding="utf-8")
+        run("import-report.py", "earlier.json", "--map", "upgraded", expect="imported snapshot 3")
+        run("scripts/show.py", "--map", "upgraded", expect="upgraded snapshot 2")
         run("scripts/show.py", "--map", "upgraded", expect=[
             "low-density-structure level 1: 520 units left, 0.5 h", "processing-unit level 1: 300 units left, 0.3 h",
             "engine-unit 2 of 3 machines, room for 2355, but that includes the machines with a condition, 45 held by all 3"])

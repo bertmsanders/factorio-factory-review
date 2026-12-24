@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import sqlite3
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -48,6 +49,21 @@ def take_option(args, name):
     return value
 
 
+def has_snapshots(slug):
+    """Is there a report in the map's history? A first import that failed leaves an empty one."""
+    if not database(slug).exists():
+        return False
+    db = sqlite3.connect(database(slug))
+    try:
+        return db.execute("SELECT 1 FROM snapshots LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError as error:
+        if "no such table" in str(error):
+            return False
+        raise
+    finally:
+        db.close()
+
+
 def choose(slug):
     """The map to read: the one asked for, or the only one there is."""
     maps = all_maps()
@@ -57,6 +73,6 @@ def choose(slug):
         slug = next(iter(maps))
     if slug not in maps:
         sys.exit((f"no map called {slug!r}. " if slug else "more than one map is tracked. ") + "Use --map with one of: " + ", ".join(maps))
-    if not database(slug).exists():
+    if not has_snapshots(slug):
         sys.exit(f"{slug} has no snapshots yet. Import a report first.")
     return slug

@@ -36,6 +36,9 @@ end
 
 local function force() return game.forces.player end
 
+-- Two platforms can have the same name, so they are told apart by their number.
+local function key(platform) return "platform-" .. platform.index end
+
 -- Everything in chests, including the ones robots use, landing pads and platform hubs.
 local INVENTORY = {
   ["container"] = defines.inventory.chest, ["logistic-container"] = defines.inventory.chest,
@@ -193,9 +196,10 @@ script.on_nth_tick(60, function()
     for _, platform in pairs(force().platforms) do
       try("platform " .. platform.name, function()
         if not (platform.hub and platform.hub.valid) then return end
-        local log = out.ships[platform.name] or {}
-        out.ships[platform.name] = log
-        log[#log + 1] = ship(platform)
+        local s = out.ships[key(platform)] or {log = {}}
+        out.ships[key(platform)] = s
+        s.name = platform.name
+        s.log[#s.log + 1] = ship(platform)
       end)
     end
   end
@@ -220,5 +224,5 @@ script.on_event(defines.events.on_research_finished, function(e) event("research
 script.on_event(defines.events.on_rocket_launched, function(e) event("rocket launched", {surface = e.rocket.surface.name}) end)
 script.on_event(defines.events.on_space_platform_changed_state, function(e)
   local p = e.platform
-  event("ship", {name = p.name, from = SHIP_STATE[e.old_state], to = SHIP_STATE[p.state], at = p.space_location and p.space_location.name})
+  event("ship", {ship = key(p), name = p.name, from = SHIP_STATE[e.old_state], to = SHIP_STATE[p.state], at = p.space_location and p.space_location.name})
 end)

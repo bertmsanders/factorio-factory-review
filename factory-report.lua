@@ -814,8 +814,9 @@ for _, s in pairs(game.surfaces) do
               tot = tot + a
             end
 
-            -- Fewer than 10 rounds left counts as low on ammo.
-            if tot < 10 then
+            -- Fewer than 5 rounds left counts as low on ammo. Inserters load 10, so a turret that
+            -- has just fired one or two isn't short.
+            if tot < 5 then
               g.low_ammo = g.low_ammo + 1
             end
           end
@@ -1121,6 +1122,8 @@ for _, s in pairs(game.surfaces) do
     end)
 
     -- [mining] drills and pumpjacks by type and resource, with their 8 busiest chunks.
+    -- speed is without modules. drain is how much ore leaves the ground for each one mined:
+    -- 0.5 for a big drill, and less for one of better quality.
     try(s.name .. "/mining", function()
       local M = {}
       for _, e in pairs(owned("mining-drill")) do
@@ -1138,6 +1141,9 @@ for _, s in pairs(game.surfaces) do
             prod_sum = 0,
             modules = {},
             chunks = {},
+            speed = prop(e.prototype, "mining_speed"),
+            drain = short((prop(e.prototype, "resource_drain_rate_percent") or 100) / 100
+              * (prop(e.quality, "mining_drill_resource_drain_multiplier") or 1)),
           }
           M[key] = g
         end
@@ -1158,7 +1164,7 @@ for _, s in pairs(game.surfaces) do
 
     -- [ore] how much is left under the drills, and which drills run out first.
     try(s.name .. "/ore", function()
-      local seen, ORE, perdrill, depleted = {}, {}, {}, {}
+      local seen, ORE, perdrill, depleted, empty = {}, {}, {}, {}, 0
       for _, d in pairs(owned("mining-drill")) do
         local dp = d.prototype
         local r = prop(dp, "mining_drill_radius")
@@ -1204,9 +1210,12 @@ for _, s in pairs(game.surfaces) do
           table.insert(perdrill, {resource = rn, amount = a, x = math.floor(p.x), y = math.floor(p.y)})
         end
 
-        -- List up to 25 drills with nothing left to mine.
-        if not any and #depleted < 25 then
-          table.insert(depleted, {name = d.name, x = math.floor(p.x), y = math.floor(p.y)})
+        -- Count the drills with nothing left to mine, and list up to 25.
+        if not any then
+          empty = empty + 1
+          if #depleted < 25 then
+            table.insert(depleted, {name = d.name, x = math.floor(p.x), y = math.floor(p.y)})
+          end
         end
       end
 
@@ -1234,6 +1243,7 @@ for _, s in pairs(game.surfaces) do
         table.insert(S.ore, O)
       end
       S.drills_without_ore = depleted
+      S.drills_without_ore_count = empty
     end)
 
     -- [defense] damage, unbuilt ghosts, turret problems and nearby biters.
@@ -1260,8 +1270,11 @@ for _, s in pairs(game.surfaces) do
         area.turrets = area.turrets + 1
         area.kills = area.kills + (prop(t, "kills") or 0)
 
-        -- Only ammo and artillery turrets hold ammo.
+        -- Only ammo and artillery turrets hold ammo. Fewer than 5 rounds left counts as low:
+        -- inserters load 10, so a turret that has just fired one or two isn't short. They load
+        -- just 5 shells into an artillery turret, so there it's fewer than 2.
         local ammo = nil
+        local low = t.type == "artillery-turret" and 2 or 5
         if t.type == "ammo-turret" or t.type == "artillery-turret" then
           local ok, inv = call(t, "get_inventory", t.type == "ammo-turret" and INV.turret_ammo or INV.artillery_turret_ammo)
           if ok and inv then
@@ -1270,11 +1283,11 @@ for _, s in pairs(game.surfaces) do
               ammo = ammo + c
             end
           end
-          if ammo and ammo < 10 then
+          if ammo and ammo < low then
             D.low_ammo_turrets = D.low_ammo_turrets + 1
           end
         end
-        if (sn ~= "working" and sn ~= "normal") or (ammo and ammo < 10) then
+        if (sn ~= "working" and sn ~= "normal") or (ammo and ammo < low) then
           if #D.turret_problems < 25 then
             local p = t.position
             table.insert(D.turret_problems, {
@@ -1898,7 +1911,9 @@ for _, s in pairs(game.surfaces) do
       end
     end)
 
-    -- [logistics] robots (total and idle), roboports and contents of each network.
+    -- [logistics] robots (total and idle), roboports and contents of each network. The game
+    -- can list the networks in another order next time, so the place of the oldest roboport
+    -- tells which is which. Unit numbers only go up, so new roboports don't change it.
     try(s.name .. "/logistics", function()
       local L = (force.logistic_networks or {})[s.name]
       S.logistics = {}
@@ -1914,7 +1929,14 @@ for _, s in pairs(game.surfaces) do
         }
 
         -- A queue of robots at a roboport means there are too few roboports there.
+        local first
         for _, c in pairs(n.cells) do
+          local o = prop(c, "owner")
+          local id = o and o.type == "roboport" and prop(o, "unit_number")
+          if id and (not first or id < first) then
+            first = id
+            T.oldest_roboport = {x = math.floor(o.position.x), y = math.floor(o.position.y)}
+          end
           local w = prop(c, "to_charge_robot_count") or 0
           T.charging = T.charging + (prop(c, "charging_robot_count") or 0)
           T.waiting_to_charge = T.waiting_to_charge + w

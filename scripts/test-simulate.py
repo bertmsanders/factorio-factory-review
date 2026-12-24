@@ -66,12 +66,12 @@ def invented():
     for s, amount in ((samples[0], 900), (samples[-1], 0)):
         s["surfaces"]["nauvis"]["ore"] = {"iron-ore": amount, "copper-ore": 10 ** 7 - 60 * s["minute"]}
     ship = [{"minute": m / 2, "state": "on_the_path", "tiles": 100 - m, "buildings": 20, "turrets": 2, "rounds": max(0, 50 - m), "empty": 2 if m >= 50 else 0} for m in range(60)]
-    return {"minutes": 60, "save": "invented", "saved": "2026-01-01 12:00", "done": True, "samples": samples, "ships": {"Lost ship <b>": ship}, "errors": {}, "killed": {},
+    return {"minutes": 60, "save": "invented", "saved": "2026-01-01 12:00", "done": True, "samples": samples, "ships": {"platform-1": {"name": "Lost ship <b>", "log": ship}}, "errors": {}, "killed": {},
             "lost": {"nauvis|stone-wall": 2, "nauvis|land-mine": 5}, "rebuilt": {"nauvis|land-mine": 5},
             "events": [{"minute": 12, "what": "lost", "name": "stone-wall", "surface": "nauvis", "x": 5, "y": 6.5}, {"minute": 13, "what": "lost", "name": "stone-wall", "surface": "nauvis", "x": 6, "y": 6.5},
                        *[{"minute": 14, "what": "lost", "name": "land-mine", "surface": "nauvis", "x": 1, "y": 1}] * 5,
                        *[{"minute": m, "what": "rocket launched", "surface": "nauvis"} for m in (3, 4, 50)],
-                       {"minute": 1, "what": "ship", "name": "Lost ship <b>", "from": "waiting_at_station", "to": "on_the_path"}]}
+                       {"minute": 1, "what": "ship", "ship": "platform-1", "name": "Lost ship <b>", "from": "waiting_at_station", "to": "on_the_path"}]}
 
 
 def without_game():
@@ -85,6 +85,20 @@ def without_game():
     same("slowed", [(s[2], s[3], s[4], s[5]) for s in simulate.slowed(result)], [("iron-ore", 30, 0, "1 of 1 no_minable_resources")])
     same("running out", [s[1:] for s in simulate.running_out(result)], [("iron-gear-wheel", 400, 0, 40, None)])
     has("invented", result, "iron ore on nauvis: 0 of 900 left, all gone", "[gps=10.5,-20.5,nauvis]", "land mine x5 on nauvis, 5 built there", "destroyed, floor tiles 100 -> 41", "Rockets launched\nnauvis: 3")
+
+    # Two ships with one name, of which one makes it to the end.
+    twins = copy.deepcopy(result)
+    first = twins["ships"]["platform-1"]
+    twins["ships"]["platform-2"] = {"name": first["name"], "log": [{**s, "minute": 2 * s["minute"], "tiles": 100, "rounds": 50, "empty": 0} for s in first["log"]] + [{**first["log"][0], "minute": 60}]}
+    twins["events"].append({**twins["events"][-1], "ship": "platform-2", "minute": 40})
+    same("twin ships", [t for t in simulate.timeline(twins) if "ship" in t[1]], [
+        (1, "Lost ship <b> (platform-1) leaves"), (25.0, "Lost ship <b> (platform-1) has no ammo left in its turrets"), (29.5, "Lost ship <b> (platform-1) is destroyed"),
+        (40, "Lost ship <b> (platform-2) leaves")])
+    older = copy.deepcopy(result)  # a file from before platforms had a key
+    older["ships"] = {first["name"]: first["log"]}
+    del older["events"][-1]["ship"]
+    same("an older file", simulate.timeline(older), told)
+
     quiet = copy.deepcopy(result)
     for s in quiet["samples"]:
         s["research"] = {"current": "automation", "progress": s["minute"] / 100, "queue": 1}
@@ -159,7 +173,8 @@ def game_attack(r):
 
 
 def game_ship(r):
-    log = r["ships"]["Test ship"]
+    (name, log), = simulate.ships(r).values()
+    same("the ship's name", name, "Test ship")
     if not any(s["state"] == "on_the_path" for s in log):
         raise AssertionError(f"the ship never left: {log[:3]}")
     if not (simulate.ship_lost(r, log) or log[-1]["tiles"] < log[0]["tiles"]):
